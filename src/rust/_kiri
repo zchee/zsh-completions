@@ -1,0 +1,852 @@
+#compdef kiri
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# kiri -- a small, fast container runtime (Docker-compatible engine, Kiri
+# Share tunnels, k3s, Linux machines, USB pass-through).
+#
+# Upstream: https://github.com/libracoder/kiri (tag v0.2.2)
+# Version:  Kiri 0.2.2 (/Applications/Kiri.app, CFBundleShortVersionString;
+#           `kiri --version` is not a command and prints the usage)
+#
+# kiri is Rust with no CLI framework: crates/kiri/src/main.rs matches argv[1]
+# against a fixed list, then every module parses its own arguments by hand
+# (`args.iter().any(|a| a == "--x")` or a `match` loop). The surface below was
+# derived from that source at the v0.2.2 tag and checked against the usage
+# each path of the installed binary prints (`kiri`, `kiri share --help`,
+# `kiri machine zz`, `kiri usb zz`, `kiri usb fake`, `kiri import --help`,
+# `kiri bench --zz`, `kiri diag zz`, `kiri k8s zz`, `kiri k8s set --zz`,
+# `kiri raw run --zz`, `kiri raw pull`, `kiri raw rmi`, `kiri build-with zz`).
+#
+# Every other first word that is one of docker.rs's COMMANDS is exec'd as
+# `docker ARGS...` with DOCKER_HOST=unix://${KIRI_SOCKET:-~/.kiri/run/docker.sock}
+# and DOCKER_CONTEXT removed. Those words complete through the docker
+# completion that is loaded (_docker), run under the same two variables so
+# container and image names come from Kiri's engine. `import` is not one of
+# them (it is Kiri's own importer). On macOS `update` is Kiri's self-updater;
+# on Linux Kiri has no `update`, so there it is `docker update`.
+#
+# Hidden items: accepted by the binary but printed by neither the root usage
+# nor the command's own usage.
+#   machine ls, machine rm            aliases of list and delete
+#   usb ls                            alias of list
+#   usb fake serial|mouse             software USB devices for tests/usb.sh;
+#                                     --location, --unplug-after,
+#                                     --stall-once and --reports are in its
+#                                     own usage
+#   share help, share -h|--help       print the share usage
+#   import -h|--help                  print the import usage (exit 0)
+#   raw run --env|--user|--workdir    long spellings of -e, -u, -w
+#   raw run --network|--net none      the only value accepted; anything else
+#                                     is "not supported yet"
+#   raw run -h|--help                 print the raw run usage
+#   diag logs --follow                alias of -f
+#   diag logs --window, --daemon      aliases of --ui and --engine
+#   diag report -o                    alias of --out
+#   setup --domains                   only the *.kiri.local step
+#   setup --docker-socket             only the /var/run/docker.sock step
+#   setup --no-domains                skip the *.kiri.local step
+#   ui --view builds|settings         the page opens any view with an empty
+#                                     state, or settings
+# Commands, flags and values that only a subcommand's usage prints (share
+# names|reserve|release|--no-reserve|--json|login --dev, machine
+# start|restart|--image|--systemd|shell -- CMD, usb helper remove, bench
+# --only, diag logs --op, raw run -u|-w|--timings) are not marked hidden.
+#
+# Oracles, each next to a sentinel the binary rejects:
+#   kiri machine rm                   -> kiri: name a machine
+#   kiri machine ls                   -> NAME  IMAGE  STATE
+#   kiri machine zz-definitely-not-a-subcommand
+#                                     -> kiri: usage: kiri machine create ...
+#   kiri usb ls                       -> LOCATION  ID  SPEED  STATE  KIND  NAME
+#   kiri usb fake                     -> kiri: usage: kiri usb fake serial|mouse ...
+#   kiri usb zz-definitely-not-a-subcommand
+#                                     -> kiri: usage: kiri usb [list] | ...
+#   kiri raw run --env|--user|--workdir
+#                                     -> kiri: --env needs a value (and so on)
+#   kiri raw run --net bridge         -> kiri: --network bridge is not supported yet
+#   kiri raw run --zz-definitely-not-a-flag
+#                                     -> kiri: unknown option --zz-definitely-not-a-flag
+#   kiri diag logs --follow -n zz     -> kiri: -n needs a number (also --window,
+#                                        --daemon)
+#   kiri diag logs --zz-definitely-not-a-flag -n zz
+#                                     -> kiri: usage: kiri diag logs ...
+#   kiri diag report -o               -> kiri: --out needs a path
+#   kiri share help, share -h         -> kiri: usage: kiri share PORT | ...
+#   kiri import -h                    -> the import usage, exit 0 (an unknown
+#                                        flag prints it with exit 1)
+# setup, ui and update ignore words they do not know and then run, so they
+# have no parse-time oracle. Their hidden items were checked in the binary
+# instead: `--domains` and `--docker-socket` are strings in it; `--no-domains`
+# is compared as immediates in setup::run (`--no-dom` 0x6d6f642d6f6e2d2d and
+# `ains` 0x736e6961 at 0x100220a18); the embedded page carries
+# `builds: { title` and `e.view === "settings"`.
+#
+# Deliberately not completed:
+#   usb serve LOCATION --fd N --status M, usb helper LABEL UID
+#       started as root by the USB helper and by launchd, not typed
+#   ui --view stopped
+#       an empty-state key of the page, not a view
+#   k8s set --lan true|1
+#       k8s.rs reads on, true and 1 as on and every other word as off; only
+#       on|off is offered
+#   -h/--help at the root, and every unknown word
+#       not registered; they print the usage because nothing matched
+#   bridge [--socket PATH] (documented), hostrelay, host-access
+#       Linux-only. `bridge` is offered when $OSTYPE is linux*; the other two
+#       are plumbing for kiri-win and the window's pkexec onboarding.
+#
+# Dynamic values, each measured against Kiri 0.2.2 on macOS:
+#   containers   kiri ps --format '{{.Names}}'           ~40 ms
+#   images       kiri images --format ...                ~35 ms
+#   machines     kiri machine list                       ~20 ms
+#   USB devices  kiri usb list                           ~20 ms
+#   raw images   kiri raw images (Kiri's own store)      ~20 ms
+#   import items kiri import [SOURCE] --list             ~320 ms; asks the
+#                OrbStack or Docker Desktop engine, no network
+#   share names  kiri share names                        Kiri Cloud over the
+#                network, so it is cached in
+#                ${XDG_CACHE_HOME:-~/.cache}/zsh-completions/kiri-share-names
+#                for 300 s; set another TTL in seconds with
+#                  zstyle ':completion:*:kiri-*' cache-ttl 600
+#                Failures (not signed in) are not cached.
+
+function _kiri() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  typeset -A opt_args
+
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      _kiri__commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-$words[1]:"
+      case $words[1] in
+        (daemon)
+          _message 'no arguments' && ret=0
+          ;;
+        (bridge)
+          [[ $OSTYPE == linux* ]] &&
+            _arguments '--socket[the socket to listen on]:socket:_files' && ret=0
+          ;;
+        (ui)
+          _kiri__ui && ret=0
+          ;;
+        (setup)
+          _kiri__setup && ret=0
+          ;;
+        (build-with)
+          _kiri__build_with && ret=0
+          ;;
+        (update)
+          if [[ $OSTYPE == darwin* ]]; then
+            _arguments '--check[only say whether a newer Kiri is out]' && ret=0
+          else
+            _kiri__docker && ret=0
+          fi
+          ;;
+        (diag)
+          _kiri__diag && ret=0
+          ;;
+        (share)
+          _kiri__share && ret=0
+          ;;
+        (k8s)
+          _kiri__k8s && ret=0
+          ;;
+        (usb)
+          _kiri__usb && ret=0
+          ;;
+        (machine)
+          _kiri__machine && ret=0
+          ;;
+        (import)
+          _kiri__import && ret=0
+          ;;
+        (bench)
+          _kiri__bench && ret=0
+          ;;
+        (boot)
+          _arguments \
+            '--console[show the guest console]' \
+            '--pings[how many round trips to time (default 1000)]:count:' && ret=0
+          ;;
+        (raw)
+          _kiri__raw && ret=0
+          ;;
+        ([0-9]##|*:[0-9]##)
+          # `kiri PORT [NAME]` and `kiri HOST:PORT`: the same as `kiri share`.
+          _kiri__share_target && ret=0
+          ;;
+        (*)
+          if (( ${_kiri_docker_commands[(I)$words[1]]} )); then
+            _kiri__docker && ret=0
+          fi
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# docker.rs COMMANDS, which `kiri CMD` hands to `docker CMD`.
+typeset -ga _kiri_docker_commands
+_kiri_docker_commands=(
+  attach build builder buildx commit compose container cp create diff events
+  exec export history image images info inspect kill load login logout logs
+  manifest network pause port ps pull push rename restart rm rmi run save
+  search start stats stop system tag top unpause update version volume wait
+)
+
+(( $+functions[_kiri__commands] )) ||
+_kiri__commands() {
+  local -a commands docker_commands
+  commands=(
+    'daemon:run the engine in the foreground'
+    'ui:open the Kiri window'
+    'build-with:say or choose which builder docker build uses'
+    'diag:read Kiri'\''s logs or write a report to send'
+    'share:share a local port or a container on the internet'
+    'k8s:run Kubernetes (k3s) on Kiri'
+    'usb:USB devices for containers (beta)'
+    'machine:Linux machines that share your home folder'
+    'raw:run, pull and list images on a guest of its own, without the daemon'
+  )
+  if [[ $OSTYPE == darwin* ]]; then
+    commands+=(
+      'setup:make the docker context, commands and login item'
+      'update:update Kiri'
+      'import:bring images, volumes and containers over from OrbStack or Docker Desktop'
+      'bench:time the container lifecycle on Kiri, OrbStack and Docker Desktop'
+      'boot:boot the guest, time every stage and power it off'
+    )
+  elif [[ $OSTYPE == linux* ]]; then
+    commands+=('bridge:the WSL2 end of kiri-win.exe')
+  fi
+
+  docker_commands=(
+    'attach:attach to a running container'
+    'build:build an image from a Dockerfile'
+    'builder:manage builds'
+    'buildx:Docker Buildx'
+    'commit:create a new image from a container'\''s changes'
+    'compose:Docker Compose'
+    'container:manage containers'
+    'cp:copy files between a container and the local filesystem'
+    'create:create a new container'
+    'diff:inspect changes to files on a container'\''s filesystem'
+    'events:get real time events from the server'
+    'exec:execute a command in a running container'
+    'export:export a container'\''s filesystem as a tar archive'
+    'history:show the history of an image'
+    'image:manage images'
+    'images:list images'
+    'info:display system-wide information'
+    'inspect:return low-level information on objects'
+    'kill:kill one or more running containers'
+    'load:load an image from a tar archive or STDIN'
+    'login:authenticate to a registry'
+    'logout:log out from a registry'
+    'logs:fetch the logs of a container'
+    'manifest:manage image manifests and manifest lists'
+    'network:manage networks'
+    'pause:pause all processes within one or more containers'
+    'port:list port mappings of a container'
+    'ps:list containers'
+    'pull:download an image from a registry'
+    'push:upload an image to a registry'
+    'rename:rename a container'
+    'restart:restart one or more containers'
+    'rm:remove one or more containers'
+    'rmi:remove one or more images'
+    'run:create and run a new container from an image'
+    'save:save one or more images to a tar archive'
+    'search:search Docker Hub for images'
+    'start:start one or more stopped containers'
+    'stats:display a live stream of container resource usage'
+    'stop:stop one or more running containers'
+    'system:manage Docker'
+    'tag:create a tag that refers to an image'
+    'top:display the running processes of a container'
+    'unpause:unpause all processes within one or more containers'
+    'version:show the Docker version information'
+    'volume:manage volumes'
+    'wait:block until containers stop, then print their exit codes'
+  )
+  [[ $OSTYPE == darwin* ]] ||
+    docker_commands+=('update:update configuration of one or more containers')
+
+  _describe -t commands 'kiri command' commands
+  _describe -t docker-commands 'docker command on Kiri' docker_commands
+  _message -e ports 'PORT or HOST:PORT to share (kiri PORT [NAME])'
+}
+
+# `kiri CMD ARGS` is `docker CMD ARGS` against Kiri's socket: complete it as
+# docker with the environment docker.rs gives it.
+(( $+functions[_kiri__docker] )) ||
+_kiri__docker() {
+  local -x DOCKER_HOST="unix://${KIRI_SOCKET:-$HOME/.kiri/run/docker.sock}"
+  local -x DOCKER_CONTEXT=
+  words=(docker "${words[@]}")
+  (( CURRENT++ ))
+  if (( $+_comps[docker] )); then
+    _normal
+  else
+    _default
+  fi
+}
+
+(( $+functions[_kiri__ui] )) ||
+_kiri__ui() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '--start[start the engine as soon as the window opens]' \
+    '--view[the view to open on]: :->view' && ret=0
+
+  if [[ $state == view ]]; then
+    local -a views hidden
+    views=(
+      'containers:containers'
+      'images:images'
+      'volumes:volumes'
+      'networks:networks'
+    )
+    hidden=(
+      'builds:(hidden) BuildKit build history'
+      'settings:(hidden) settings'
+    )
+    _describe -t views 'view' views && ret=0
+    _describe -t hidden-views 'hidden view' hidden && ret=0
+  fi
+  return ret
+}
+
+(( $+functions[_kiri__setup] )) ||
+_kiri__setup() {
+  _arguments \
+    '(- *)--uninstall[undo setup: context, commands, login item and builder]' \
+    '--use[make kiri docker'\''s current context]' \
+    '--no-agent[do not start the engine at login]' \
+    '--no-domains[(hidden) skip the *.kiri.local names, which need an administrator]' \
+    '(- *)--domains[(hidden) only set up the *.kiri.local names for containers]' \
+    '(- *)--docker-socket[(hidden) only point /var/run/docker.sock at Kiri]'
+}
+
+(( $+functions[_kiri__build_with] )) ||
+_kiri__build_with() {
+  local -a builders
+  builders=(
+    'docker:docker build follows docker'\''s context'
+    'kiri:every docker build and docker compose build runs on Kiri'
+  )
+  _arguments '1:builder:(( ${builders} ))'
+}
+
+(( $+functions[_kiri__diag] )) ||
+_kiri__diag() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'logs:Kiri'\''s own log, oldest first'
+        'report:one file to send us, with home folder and tokens taken out'
+      )
+      _describe -t commands 'diag command' commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-diag-$words[1]:"
+      case $words[1] in
+        (logs)
+          _arguments \
+            '(-f --follow)-f[keep printing new lines]' \
+            '(-f --follow)--follow[(hidden alias for -f) keep printing new lines]' \
+            '*--ui[the window'\''s log]' \
+            '*--window[(hidden alias for --ui) the window'\''s log]' \
+            '*--engine[the engine'\''s log]' \
+            '*--daemon[(hidden alias for --engine) the engine'\''s log]' \
+            '*--cli[the command line'\''s log]' \
+            '--errors[only warnings and errors]' \
+            '--op[one window action'\''s lines (the id an error'\''s Details show)]:action id:' \
+            '-n+[how many lines (default 50)]:lines:' && ret=0
+          ;;
+        (report)
+          _arguments \
+            '(-o --out)--out[save the report here instead of the Desktop]:path:_files' \
+            '(-o --out)-o[(hidden alias for --out) save the report here instead of the Desktop]:path:_files' \
+            '--send[also send it to Kiri Cloud and print its id]' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_kiri__share] )) ||
+_kiri__share() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '1: :->target' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    target)
+      local -a commands hidden
+      commands=(
+        'reserve:ask to keep NAME.runkiri.cloud for yourself'
+        'names:your reserved names, and requests waiting for review'
+        'release:give a reserved name up, or withdraw a request'
+        'login:sign in to Kiri Share with GitHub'
+        'logout:sign out of Kiri Share'
+        'status:your account, limits and live shares'
+      )
+      hidden=('help:(hidden) print the share usage')
+      [[ $PREFIX == -* ]] && hidden+=(
+        '-h:(hidden) print the share usage'
+        '--help:(hidden) print the share usage'
+      )
+      _describe -t commands 'share command' commands && ret=0
+      _describe -t hidden-commands 'hidden share command' hidden && ret=0
+      _kiri__containers && ret=0
+      _message -e ports 'PORT or HOST:PORT'
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-share-$words[1]:"
+      case $words[1] in
+        (reserve)
+          _arguments '1:name (NAME.runkiri.cloud):' && ret=0
+          ;;
+        (release)
+          _arguments '1:reserved name:_kiri__share_names' && ret=0
+          ;;
+        (login)
+          _arguments '--dev[sign in without GitHub, on a development edge]:login:' && ret=0
+          ;;
+        (status)
+          _arguments '--json[print it as JSON]' && ret=0
+          ;;
+        (names|logout|help|-h|--help)
+          ;;
+        (*)
+          _kiri__share_target && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+# After `kiri share TARGET` or `kiri PORT`: words[1] is the target.
+(( $+functions[_kiri__share_target] )) ||
+_kiri__share_target() {
+  _arguments \
+    '(1)--name[share at NAME.runkiri.cloud once it is reserved]:name:_kiri__share_names' \
+    '--no-reserve[do not ask for NAME; use it only as the start of a random address]' \
+    '--json[print each event as a line of JSON]' \
+    '(--name)1::name:_kiri__share_names'
+}
+
+(( $+functions[_kiri__k8s] )) ||
+_kiri__k8s() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'start:create or start the k3s cluster'
+        'stop:stop the cluster, keeping its state'
+        'status:whether the cluster runs, and its nodes'
+        'delete:delete the cluster'
+        'set:change the API server'\''s settings, recreating the node if needed'
+      )
+      _describe -t commands 'k8s command' commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-k8s-$words[1]:"
+      case $words[1] in
+        (start)
+          _arguments '--use[make the kiri context kubectl'\''s current one]' && ret=0
+          ;;
+        (set)
+          _arguments \
+            '--lan[serve the API server on the local network too]:lan:(on off)' \
+            '--tls-san[extra names for the API server'\''s certificate]:IP address or domain names (comma-separated):' \
+            '--port[the API server'\''s port]:port (1024-65535):' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_kiri__usb] )) ||
+_kiri__usb() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands hidden
+      commands=(
+        'list:USB devices and where each one is'
+        'attach:pass a device through to containers'
+        'detach:give a device back to the host'
+      )
+      hidden=('ls:(hidden alias for list) USB devices and where each one is')
+      if [[ $OSTYPE == darwin* ]]; then
+        commands+=('helper:the USB helper (helper remove uninstalls it)')
+        hidden+=('fake:(hidden) a software serial port or mouse, for tests')
+      fi
+      _describe -t commands 'usb command' commands && ret=0
+      _describe -t hidden-commands 'hidden usb command' hidden && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-usb-$words[1]:"
+      case $words[1] in
+        (attach|detach)
+          _arguments '1:device:_kiri__usb_devices' && ret=0
+          ;;
+        (helper)
+          _arguments '1:action:((remove\:"uninstall the USB helper"))' && ret=0
+          ;;
+        (fake)
+          _arguments \
+            '1:kind:(serial mouse)' \
+            '--location[the location it shows up at]:location (letters, digits, dashes):' \
+            '--unplug-after[unplug after echoing this many bytes]:bytes:' \
+            '--stall-once[stall the first transfer once]' \
+            '--reports[how many mouse reports to send (default 200)]:count:' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_kiri__machine] )) ||
+_kiri__machine() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands hidden
+      commands=(
+        'create:create a machine'
+        'list:list machines'
+        'shell:a login shell in a machine, or run a command there'
+        'start:start a machine'
+        'stop:stop a machine'
+        'restart:restart a machine'
+        'delete:delete a machine'
+      )
+      hidden=(
+        'ls:(hidden alias for list) list machines'
+        'rm:(hidden alias for delete) delete a machine'
+      )
+      _describe -t commands 'machine command' commands && ret=0
+      _describe -t hidden-commands 'hidden machine command' hidden && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-machine-$words[1]:"
+      case $words[1] in
+        (create)
+          local -a distros
+          distros=(
+            'ubuntu:ubuntu:24.04 (default)'
+            'debian:debian:trixie'
+            'alpine:alpine:3.22'
+            'fedora:fedora:42'
+            'arch:archlinux:latest'
+            'rocky:rockylinux:9'
+            'opensuse:opensuse/tumbleweed:latest'
+          )
+          _arguments \
+            '1:machine name:' \
+            '(--image)--distro[the distribution]:distro:(( ${distros} ))' \
+            '(--distro)--image[an image of your own instead of a distribution]:image:_kiri__images' \
+            '--systemd[boot systemd as PID 1]' && ret=0
+          ;;
+        (shell)
+          _arguments \
+            '1:machine:_kiri__machines' \
+            '2: :((--\:"run the command that follows instead of a login shell"))' \
+            '*:::command: _normal' && ret=0
+          ;;
+        (start|stop|restart|delete|rm)
+          _arguments '1:machine:_kiri__machines' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_kiri__import] )) ||
+_kiri__import() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '(-h --help --force)--list[list what there is to import, and what Kiri already has]' \
+    '(-h --help --list)--force[also copy volumes that running containers use]' \
+    '(- *)'{-h,--help}'[(hidden) print the import usage]' \
+    '*: :->args' && ret=0
+
+  if [[ $state == args ]]; then
+    local -a pos sources kinds
+    local word source=
+    for word in ${words[2,CURRENT-1]}; do
+      [[ $word == -* ]] || pos+=("$word")
+    done
+    if [[ ${pos[1]} == (orbstack|desktop-linux) ]]; then
+      source=${pos[1]}
+      shift pos
+    fi
+    kinds=(
+      'image:one image'
+      'volume:one named volume'
+      'container:one container (with its volumes and network)'
+    )
+    if (( $#pos == 0 )); then
+      if [[ -z $source ]]; then
+        sources=(
+          'orbstack:OrbStack'
+          'desktop-linux:Docker Desktop'
+        )
+        _describe -t sources 'source' sources && ret=0
+      fi
+      if (( ! ${words[(I)--list]} )); then
+        _describe -t kinds 'kind' kinds && ret=0
+      fi
+    elif (( $#pos == 1 )) && [[ ${pos[1]} == (image|volume|container) ]]; then
+      _kiri__import_items "$source" "${pos[1]}" && ret=0
+    fi
+  fi
+  return ret
+}
+
+(( $+functions[_kiri__bench] )) ||
+_kiri__bench() {
+  _arguments \
+    '--runs[how many runs (default 50)]:count:' \
+    '--image[the image to run (default alpine:latest)]:image:_kiri__images' \
+    '--network[the network to run on]:network:(none bridge)' \
+    '--only[only the engine whose name starts with this]:engine:(kiri orbstack docker)'
+}
+
+(( $+functions[_kiri__raw] )) ||
+_kiri__raw() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'run:run one container on a guest of its own'
+        'pull:pull an image into Kiri'\''s own store'
+        'images:images in Kiri'\''s own store'
+        'rmi:remove images from Kiri'\''s own store'
+      )
+      _describe -t commands 'raw command' commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kiri-raw-$words[1]:"
+      case $words[1] in
+        (run)
+          _arguments \
+            '--rm[remove the container when it exits]' \
+            '*-e[set an environment variable]:KEY=VALUE:' \
+            '*--env[(hidden alias for -e) set an environment variable]:KEY=VALUE:' \
+            '(--user)-u[the user to run as]:user:' \
+            '(-u)--user[(hidden alias for -u) the user to run as]:user:' \
+            '(--workdir)-w[the working directory]:directory:' \
+            '(-w)--workdir[(hidden alias for -w) the working directory]:directory:' \
+            '--timings[print how long each stage took]' \
+            '(--net)--network[(hidden) only none: loopback only]:network:(none)' \
+            '(--network)--net[(hidden alias for --network) only none: loopback only]:network:(none)' \
+            '(- *)'{-h,--help}'[(hidden) print the raw run usage]' \
+            '1:image:_kiri__raw_images' \
+            '*:::command: _normal' && ret=0
+          ;;
+        (pull)
+          _arguments '1:image reference:' && ret=0
+          ;;
+        (rmi)
+          _arguments '*:image:_kiri__raw_images' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_kiri__containers] )) ||
+_kiri__containers() {
+  local -a containers
+  containers=(${(f)"$(_call_program containers kiri ps --format "'{{.Names}}'" 2>/dev/null)"})
+  _describe -t containers 'running container' containers
+}
+
+(( $+functions[_kiri__images] )) ||
+_kiri__images() {
+  local -a images
+  images=(${(f)"$(_call_program images kiri images --format "'{{.Repository}}:{{.Tag}}'" 2>/dev/null)"})
+  images=(${images:#*\<none\>*})
+  images=(${images//:/\\:})
+  _describe -t images 'image' images
+}
+
+(( $+functions[_kiri__raw_images] )) ||
+_kiri__raw_images() {
+  local -a lines images
+  local entry
+  lines=(${(f)"$(_call_program raw-images kiri raw images 2>/dev/null)"})
+  for entry in ${lines[2,-1]}; do
+    entry=${entry%% *}
+    [[ -n $entry ]] && images+=("${entry//:/\\:}")
+  done
+  _describe -t raw-images 'image in Kiri'\''s store' images
+}
+
+(( $+functions[_kiri__machines] )) ||
+_kiri__machines() {
+  local -a lines machines fields
+  local entry
+  lines=(${(f)"$(_call_program machines kiri machine list 2>/dev/null)"})
+  for entry in ${lines[2,-1]}; do
+    fields=(${=entry})
+    (( $#fields )) || continue
+    machines+=("${fields[1]}:${fields[2,-1]}")
+  done
+  (( $#machines )) || { _message 'machine name (none yet)'; return }
+  _describe -t machines 'machine' machines
+}
+
+# `kiri usb list` columns are space-padded and STATE holds spaces ("on the
+# Mac"), so KIND and NAME are cut at the header's offsets.
+(( $+functions[_kiri__usb_devices] )) ||
+_kiri__usb_devices() {
+  local -a lines locations ids fields
+  local header entry name
+  integer at
+  lines=(${(f)"$(_call_program usb-devices kiri usb list 2>/dev/null)"})
+  header=${lines[1]}
+  [[ $header == LOCATION* ]] || return 1
+  at=$(( ${#${header%%NAME*}} + 1 ))
+  for entry in ${lines[2,-1]}; do
+    name=${entry[at,-1]}
+    fields=(${=entry[1,at-1]})
+    (( $#fields >= 2 )) || continue
+    locations+=("${fields[1]}:$name")
+    ids+=("${fields[2]//:/\\:}:$name")
+  done
+  _describe -t usb-locations 'device location' locations
+  _describe -t usb-ids 'device vendor:product' ids
+}
+
+(( $+functions[_kiri__import_items] )) ||
+_kiri__import_items() {
+  local source=$1 kind=$2 entry section=
+  local -a lines items args
+  args=(import)
+  [[ -n $source ]] && args+=("$source")
+  args+=(--list)
+  lines=(${(f)"$(_call_program import-items kiri ${args} 2>/dev/null)"})
+  for entry in $lines; do
+    case $entry in
+      (images:|volumes:|containers:)
+        section=${entry%s:}
+        ;;
+      ('  '*)
+        [[ $section == $kind ]] || continue
+        entry=${entry#  }
+        if [[ $entry == *'  (already in Kiri)' ]]; then
+          items+=("${${entry%  \(already in Kiri\)}//:/\\:}:already in Kiri")
+        else
+          items+=("${entry//:/\\:}")
+        fi
+        ;;
+    esac
+  done
+  _describe -t import-items "$kind" items
+}
+
+# Reserved names live in Kiri Cloud: cached, with a zstyle-settable TTL.
+(( $+functions[_kiri__share_names] )) ||
+_kiri__share_names() {
+  local cache="${XDG_CACHE_HOME:-$HOME/.cache}/zsh-completions/kiri-share-names"
+  local ttl out entry
+  local -a fresh lines names
+  zstyle -s ":completion:${curcontext}:" cache-ttl ttl || ttl=300
+  fresh=($cache(N.ms-$ttl))
+  if (( $#fresh )); then
+    names=(${(f)"$(<$cache)"})
+  elif out=$(_call_program share-names kiri share names 2>/dev/null); then
+    lines=(${(f)out})
+    for entry in $lines; do
+      [[ $entry == '  Not approved'* ]] && break
+      [[ $entry == '     '[^\ ]* ]] || continue
+      entry=${entry##[[:space:]]#}
+      [[ $entry == 'None yet.'* ]] && continue
+      names+=("${entry%% *}:${${entry#* }##[[:space:]]#}")
+    done
+    mkdir -p -- "${cache:h}" 2>/dev/null &&
+      print -rl -- $names >| "$cache" 2>/dev/null
+  fi
+  (( $#names )) || { _message 'reserved name (none, or not signed in to Kiri Share)'; return }
+  _describe -t share-names 'reserved name' names
+}
+
+_kiri "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
