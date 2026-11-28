@@ -1,0 +1,754 @@
+#compdef kido
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# kido -- run macOS arm64 command-line tools in Darwin micro-VMs, with a
+# docker-like command set.
+#
+# Upstream: https://github.com/kido-sh/kido (tag v0.5.0)
+# Version:  kido 0.5.0 (Homebrew kido-sh/tap/kido)
+#
+# kido is Go with no CLI framework: cmd/kido/main.go dispatches on a command
+# map filled by register() and registerGroup() calls, and every command parses
+# its options with a stdlib flag.FlagSet built by ctrFlags(). The surface below
+# was derived from cmd/kido at the v0.5.0 tag together with `kido --help`,
+# `kido COMMAND --help` and `kido GROUP VERB --help` from the installed binary.
+#
+# ctrFlags() prints every registered flag (flag.VisitAll), so no option is
+# hidden from a command's own --help. The hidden items are commands and
+# spellings that the hand-written dispatch accepts but no usage lists:
+#   -help, -version            root: single-dash spellings that main.go's
+#                              switch accepts next to -h/--help, -v/--version
+#   help [COMMAND [VERB]]      root: handled before the command map, so the
+#                              command list never shows it
+#   image list, image remove   ctrSub.Aliases of `ls` and `rm`; group usage
+#   container list, ps         prints only each verb's Name
+#   container remove
+#   network list, remove
+# Each was confirmed against the binary, with unknown names as the control:
+#   kido -version              -> kido version 0.5.0
+#   kido help image ls         -> Usage:  kido images [OPTIONS] ...
+#   kido container ps --help   -> Usage:  kido ps [OPTIONS]
+#   kido image zzbogus         -> kido: 'zzbogus' is not a kido image command.
+#   kido tag --zz-definitely-not-a-flag
+#                              -> kido: unknown flag: --zz-definitely-not-a-flag
+#
+# Deliberately not completed: `__exec`, `__attach` and `__notify`, which kido
+# runs inside itself (they register only when they are argv[1]), and the
+# single-dash spellings (`-detach`) that Go's flag package accepts for every
+# long option.
+#
+# Combined short booleans (`-it`, `-aq`) are split by ctrExpand() only for
+# run, create, exec, start, logs, history, images, ps, network ls and the
+# prune verbs; everywhere else the flag package rejects them, so `-s` is set
+# on exactly those. run, create and exec stop parsing options at the first
+# positional argument, which starts the command line for the VM.
+#
+# Container, image and network names come from `kido ps -a`, `kido images` and
+# `kido network ls` with a --format template; each answers in about 15 ms and
+# honours KIDO_HOME.
+#
+# -----------------------------------------------------------------------------
+
+_kido__message() {
+  _message "${1:-value}"
+}
+
+# Containers as "name:image (status)". Extra arguments go to compadd.
+_kido__containers() {
+  local fmt='{{.Names}}{{"\t"}}{{.Image}} ({{.Status}})'
+  local -a lines containers
+  lines=( ${(f)"$(_call_program containers kido ps -a --format ${(qq)fmt} 2>/dev/null </dev/null)"} )
+  containers=( ${${lines:#}/$'\t'/:} )
+  if (( ${#containers} )); then
+    _describe -t containers 'container' containers "$@"
+  else
+    _kido__message 'container name or ID'
+  fi
+}
+
+# Images as "repository:tag", the form kido run/create/push/tag take.
+_kido__images() {
+  local fmt='{{.Repository}}:{{.Tag}}{{"\t"}}{{.ID}} {{.Size}}'
+  local line ref
+  local -a lines images
+  lines=( ${(f)"$(_call_program images kido images --format ${(qq)fmt} 2>/dev/null </dev/null)"} )
+  for line in ${lines:#}; do
+    ref=${line%%$'\t'*}
+    [[ ${ref} == '<none>':* ]] && continue
+    images+=( "${ref//:/\\:}:${line#*$'\t'}" )
+  done
+  if (( ${#images} )); then
+    _describe -t images 'image' images "$@"
+  else
+    _kido__message 'image NAME[:TAG] or ID'
+  fi
+}
+
+# Networks as "name:driver subnet"; `--network none` is offered by the caller.
+_kido__networks() {
+  local fmt='{{.Name}}{{"\t"}}{{.Driver}} {{.Subnet}}'
+  local -a lines networks
+  lines=( ${(f)"$(_call_program networks kido network ls --format ${(qq)fmt} 2>/dev/null </dev/null)"} )
+  networks=( ${${lines:#}/$'\t'/:} )
+  if (( ${#networks} )); then
+    _describe -t networks 'network' networks "$@"
+  else
+    _kido__message 'network name'
+  fi
+}
+
+_kido__network_or_none() {
+  _alternative \
+    'networks: :_kido__networks' \
+    'none:no network:((none\:"no outside access, published ports still work"))'
+}
+
+_kido__containers_or_images() {
+  _alternative \
+    'containers: :_kido__containers' \
+    'images: :_kido__images'
+}
+
+# kido's own table of Darwin signal names; numbers 1-31 are accepted too.
+_kido__signals() {
+  local -a signals
+  signals=(
+    HUP INT QUIT ILL TRAP ABRT IOT EMT FPE KILL BUS SEGV SYS PIPE ALRM TERM URG
+    STOP TSTP CONT CHLD CLD TTIN TTOU IO XCPU XFSZ VTALRM PROF WINCH INFO USR1
+    USR2
+  )
+  _describe -t signals 'signal' signals
+}
+
+# --format where kido also accepts `table TEMPLATE`.
+_kido__format_table() {
+  _alternative \
+    'keywords:format:((json\:"print JSON" table\:"table TEMPLATE"))' \
+    'templates:template: _kido__message "Go template such as {{.Names}}"'
+}
+
+_kido__format_plain() {
+  _alternative \
+    'keywords:format:((json\:"print JSON"))' \
+    'templates:template: _kido__message "Go template"'
+}
+
+_kido__ps_filter() {
+  _values -S = 'filter' \
+    'id[container ID prefix]: : _kido__message "container ID"' \
+    'name[container name]: :_kido__containers' \
+    'status[container state]:state:(created running exited)' \
+    'label[label key or key=value]: : _kido__message "key or key=value"' \
+    'ancestor[image the container was made from]: :_kido__images' \
+    'exited[exit code of a stopped container]: : _kido__message "exit code"' \
+    'network[network the container is attached to]: :_kido__networks'
+}
+
+_kido__network_filter() {
+  _values -S = 'filter' \
+    'name[network name]: :_kido__networks' \
+    'id[network ID prefix]: : _kido__message "network ID"'
+}
+
+# A `kido cp` operand: CONTAINER:PATH, a host path, or `-` for a tar stream.
+_kido__cp_operand() {
+  if compset -P '*:'; then
+    _kido__message 'path inside the container'
+    return
+  fi
+  _alternative \
+    'containers: :_kido__cp_container' \
+    'files:host path:_files' \
+    'stdio:tar stream:((-\:"standard input or output as a tar stream"))'
+}
+
+_kido__cp_container() {
+  _kido__containers -q -S :
+}
+
+_kido__help_flags() {
+  reply=(
+    '(- *)'{-h,--help}'[print usage]'
+  )
+}
+
+_kido__top_commands() {
+  local -a groups commands
+  groups=(
+    'container:manage containers'
+    'image:manage images'
+    'network:manage networks (vz backend, macOS 26+)'
+    'system:manage kido'
+  )
+  commands=(
+    'build:build an image from a Kidofile'
+    "commit:create a new image from a container's disk"
+    'completion:generate the autocompletion script for bash, zsh or fish'
+    'cp:copy files between a container and the host'
+    'create:create a new container without starting it'
+    'doctor:check that this Mac can run kido containers'
+    'exec:execute a command in a running container'
+    "export:export a container's filesystem as a tar archive"
+    'history:show the history of an image'
+    'images:list images'
+    'info:display system-wide information'
+    'inspect:return low-level information on containers or images (JSON)'
+    'kill:kill one or more running containers'
+    'load:load images from a tar archive or stdin'
+    'login:log in to an OCI registry'
+    "logs:fetch the output of a container's main process (or its serial console)"
+    'port:list port mappings or a specific mapping for the container'
+    'probe:probe host CPU, KVM, and GPU capabilities for kido'
+    'ps:list containers'
+    'pull:pull an image from an OCI registry'
+    'push:push an image to an OCI registry'
+    'rename:rename a container'
+    'restart:restart one or more containers'
+    'rm:remove one or more containers'
+    'rmi:remove one or more images'
+    'run:create a container from an image and run a command in it'
+    'save:save one or more images to a tar archive (stdout by default)'
+    'setup:pull the base image, and install QEMU for the qemu backend'
+    'start:start one or more stopped containers'
+    'stop:stop one or more running containers'
+    'tag:create a tag TARGET_IMAGE that refers to SOURCE_IMAGE'
+    'top:display the running processes of a container'
+    'upgrade:upgrade kido to the latest release'
+    'version:show the kido version information'
+    'wait:block until one or more containers stop, then print their exit codes'
+  )
+  _describe -t management-commands 'management command' groups
+  _describe -t commands 'kido command' commands
+}
+
+_kido__group_verbs() {
+  local -a verbs
+  case $1 in
+    image)
+      verbs=(
+        'build:build an image from a Kidofile'
+        'history:show the history of an image'
+        'import:import a directory holding disk.img, kernel and initrd.cpio as an image'
+        'inspect:display detailed information on one or more images'
+        'load:load images from a tar archive or stdin'
+        'ls:list images'
+        'list:(hidden alias for ls) list images'
+        'prune:remove unused images'
+        'pull:pull an image from an OCI registry'
+        'push:push an image to an OCI registry'
+        'rm:remove one or more images'
+        'remove:(hidden alias for rm) remove one or more images'
+        'save:save one or more images to a tar archive (stdout by default)'
+        'tag:create a tag TARGET_IMAGE that refers to SOURCE_IMAGE'
+      )
+      ;;
+    container)
+      verbs=(
+        "commit:create a new image from a container's disk"
+        'cp:copy files between a container and the host'
+        'create:create a new container without starting it'
+        'exec:execute a command in a running container'
+        "export:export a container's filesystem as a tar archive"
+        'inspect:display detailed information on one or more containers'
+        'kill:kill one or more running containers'
+        "logs:fetch the output of a container's main process (or its serial console)"
+        'ls:list containers'
+        'list:(hidden alias for ls) list containers'
+        'ps:(hidden alias for ls) list containers'
+        'port:list port mappings or a specific mapping for the container'
+        'prune:remove all stopped containers'
+        'rename:rename a container'
+        'restart:restart one or more containers'
+        'rm:remove one or more containers'
+        'remove:(hidden alias for rm) remove one or more containers'
+        'run:create a container from an image and run a command in it'
+        'start:start one or more stopped containers'
+        'stop:stop one or more running containers'
+        'top:display the running processes of a container'
+        'wait:block until one or more containers stop, then print their exit codes'
+      )
+      ;;
+    network)
+      verbs=(
+        'create:create a network'
+        'inspect:display detailed information on one or more networks'
+        'ls:list networks'
+        'list:(hidden alias for ls) list networks'
+        'prune:remove all networks no container uses'
+        'rm:remove one or more networks'
+        'remove:(hidden alias for rm) remove one or more networks'
+      )
+      ;;
+    system)
+      verbs=(
+        'df:show kido disk usage'
+        'info:display system-wide information'
+        'prune:remove stopped containers and, with -a, unused images'
+      )
+      ;;
+  esac
+  _describe -t "$1-commands" "$1 command" verbs
+}
+
+# Options shared by `run` and `create` (and their `container` verbs).
+_kido__run_option_specs() {
+  reply=(
+    '--copy-mounts[copy directories in and back instead of mounting them live]'
+    '--cpus=[virtual CPUs (default 2)]:cpus: _kido__message "number of CPUs"'
+    '(-d --detach)'{-d,--detach}'[run in the background and print the container ID]'
+    "--entrypoint=[overwrite the image's ENTRYPOINT (and drop its CMD); \"\" clears it]:entrypoint:_command_names -e"
+    '*'{-e,--env}'=[set an environment variable (KEY=VALUE)]:env: _kido__message "KEY=VALUE"'
+    '*--env-file=[read in a file of environment variables]:file:_files'
+    '--gpu[enable Metal GPU passthrough (vz backend, macOS 27+)]'
+    '--gpu-memory=[GPU shared memory limit in MB, or with an m/g suffix (requires --gpu)]:size: _kido__message "MB, or with an m/g suffix"'
+    '(-i --interactive)'{-i,--interactive}'[keep stdin open]'
+    '(-m --memory)'{-m,--memory}'=[memory in MB, or with an m/g suffix (default 1024)]:size: _kido__message "MB, or with an m/g suffix"'
+    '*--mount=[bind mount: type=bind,source=HOST,target=CONTAINER\[,readonly\]]:mount: _kido__message "type=bind,source=HOST,target=CONTAINER[,readonly]"'
+    '--name=[container name]:name: _kido__message "container name"'
+    "--network=[a network from 'kido network create' (vz backend), or none]:network:_kido__network_or_none"
+    '*'{-p,--publish}'=[publish a port: \[IP\:\]HOST\:GUEST\[/tcp|udp\]]:port: _kido__message "[IP:]HOST:GUEST[/tcp|udp]"'
+    '--pull=[pull the image before running (default missing)]:policy:(missing never)'
+    '--restart=[restart the main process when it exits (needs -d, default no)]:policy:(no on-failure always unless-stopped)'
+    '--rm[remove the container when it exits]'
+    '(-t --tty)'{-t,--tty}'[allocate a pseudo-terminal]'
+    '(-u --user)'{-u,--user}'=[user name or uid\[\:gid\]]:user:_users'
+    '*'{-v,--volume}'=[mount a host path in the container: HOST\:CONTAINER\[\:ro\]]:volume:_files'
+    '(-w --workdir)'{-w,--workdir}'=[working directory inside the container]:directory: _kido__message "path inside the container"'
+  )
+}
+
+_kido__prune_specs() {
+  reply=(
+    '(-f --force)'{-f,--force}'[do not prompt for confirmation]'
+  )
+  [[ $1 == all ]] && reply+=(
+    '(-a --all)'{-a,--all}"[$2]"
+  )
+}
+
+# Complete `kido NAME ...` where NAME is a top-level command, or a group verb
+# mapped to one. $1 is the leaf, $2 the group (for inspect).
+_kido__leaf() {
+  local leaf=$1 group=$2
+  local -a help specs
+  _kido__help_flags
+  help=( "${reply[@]}" )
+
+  case $leaf in
+    build)
+      _arguments \
+        '*--build-arg=[set a build-time variable KEY=VALUE, or KEY to take its value from the environment]:arg: _kido__message "KEY=VALUE or KEY"' \
+        '--cpus=[virtual CPUs of the build VM (default 2)]:cpus: _kido__message "number of CPUs"' \
+        '(-f --file)'{-f,--file}'=[the Kidofile (default PATH/Kidofile, - reads standard input)]:Kidofile:_files' \
+        '(-m --memory)'{-m,--memory}'=[memory of the build VM in MB, or with an m/g suffix (default 1024)]:size: _kido__message "MB, or with an m/g suffix"' \
+        '--no-cache[accepted, but kido has no build cache and runs every step]' \
+        '--no-rm[keep the build container]' \
+        '--pull[accepted, but kido pulls missing images only and never looks for a newer one]' \
+        '(-q --quiet)'{-q,--quiet}'[suppress the build output and print the image ID on success]' \
+        '--rm=-[remove the build container when the build ends (default true)]::bool:(true false)' \
+        '*'{-t,--tag}'=[name and optional tag of the image, NAME\[\:TAG\]]:tag: _kido__message "NAME[:TAG]"' \
+        '--target=[set the target build stage to build]:stage: _kido__message "stage name"' \
+        $help \
+        '1:context directory:_files -/'
+      ;;
+    commit)
+      _arguments \
+        '*'{-c,--change}'=[apply a Kidofile instruction to the image config]:instruction: _kido__message "CMD, ENTRYPOINT, ENV, WORKDIR, USER or LABEL instruction"' \
+        $help \
+        '1:container:_kido__containers' \
+        '2:image name: _kido__message "NAME[:TAG]"'
+      ;;
+    completion)
+      _arguments $help '1:shell:(bash zsh fish)'
+      ;;
+    cp)
+      _arguments $help \
+        '1:source:_kido__cp_operand' \
+        '2:destination:_kido__cp_operand'
+      ;;
+    run|create)
+      _kido__run_option_specs
+      _arguments -s -S $reply $help \
+        '(-)1:image:_kido__images' \
+        '*:::command: _normal'
+      ;;
+    exec)
+      _arguments -s -S \
+        '(-d --detach)'{-d,--detach}'[run the command in the background (its output is discarded)]' \
+        '*'{-e,--env}"=[set an environment variable (KEY=VALUE, or KEY to pass the host's value)]:env: _kido__message 'KEY=VALUE or KEY'" \
+        '*--env-file=[read in a file of environment variables]:file:_files' \
+        '(-i --interactive)'{-i,--interactive}'[keep stdin open]' \
+        '(-t --tty)'{-t,--tty}'[allocate a pseudo-terminal]' \
+        '(-u --user)'{-u,--user}'=[user name or uid\[\:gid\]]:user:_users' \
+        '(-w --workdir)'{-w,--workdir}'=[working directory inside the container]:directory: _kido__message "path inside the container"' \
+        $help \
+        '(-)1:container:_kido__containers' \
+        '*:::command: _normal'
+      ;;
+    doctor|system-df)
+      _arguments $help
+      ;;
+    export)
+      _arguments \
+        '(-o --output)'{-o,--output}'=[write to a file, instead of STDOUT]:file:_files' \
+        $help \
+        '1:container:_kido__containers'
+      ;;
+    history)
+      _arguments -s \
+        '--format=[format output with a Go template, table TEMPLATE or json]:format:_kido__format_table' \
+        '(-H --human)'{-H,--human}'=-[print sizes and dates in human readable format (default true)]::bool:(true false)' \
+        '--no-trunc[do not truncate output]' \
+        '(-q --quiet)'{-q,--quiet}'[only show image IDs]' \
+        $help \
+        '1:image:_kido__images'
+      ;;
+    images)
+      _arguments -s \
+        '(-a --all)'{-a,--all}'[show all images]' \
+        '--format=[format output with a Go template, table TEMPLATE or json]:format:_kido__format_table' \
+        '--no-trunc[do not truncate output]' \
+        '(-q --quiet)'{-q,--quiet}'[only show image IDs]' \
+        $help \
+        '1::repository: _kido__message "REPOSITORY[:TAG]"'
+      ;;
+    info|version)
+      _arguments \
+        '(-f --format)'{-f,--format}"=[format output with a Go template or 'json']:format:_kido__format_plain" \
+        $help
+      ;;
+    inspect)
+      local target=_kido__containers_or_images
+      case $group in
+        image) target=_kido__images ;;
+        container) target=_kido__containers ;;
+      esac
+      _arguments \
+        '(-f --format)'{-f,--format}"=[format the output using a Go template, or 'json']:format:_kido__format_plain" \
+        '--type=[only look for a container or an image]:type:(container image)' \
+        $help \
+        "*:name or ID:${target}"
+      ;;
+    kill)
+      _arguments \
+        '(-s --signal)'{-s,--signal}'=[signal to send to the main process; KILL stops the VM at once (default KILL)]:signal:_kido__signals' \
+        $help \
+        '*:container:_kido__containers'
+      ;;
+    load)
+      _arguments \
+        '(-i --input)'{-i,--input}'=[read from tar archive file, instead of STDIN]:archive:_files -g "*.tar(-.)"' \
+        '(-q --quiet)'{-q,--quiet}'[suppress the load output]' \
+        $help
+      ;;
+    login)
+      _arguments \
+        '--password-stdin[read the password from stdin]' \
+        '(-u --username)'{-u,--username}'=[username]:username: _kido__message "registry username"' \
+        $help \
+        '1::server: _kido__message "registry server (default ghcr.io)"'
+      ;;
+    logs)
+      _arguments -s \
+        '--console[show the VM serial console instead of the main process output]' \
+        '(-f --follow)'{-f,--follow}'[follow log output while the container runs]' \
+        '(-n --tail)'{-n,--tail}'=[number of lines to show from the end of the logs (default all)]:lines: _kido__message "number of lines, or all"' \
+        $help \
+        '1:container:_kido__containers'
+      ;;
+    port)
+      _arguments $help \
+        '1:container:_kido__containers' \
+        '2::private port: _kido__message "PRIVATE_PORT[/PROTO]"'
+      ;;
+    probe)
+      _arguments \
+        '(--no-coherency-test)--force-coherency-test[force the live GPU DMA coherency test (Linux)]' \
+        '--json[emit a board capability JSON record]' \
+        '(--force-coherency-test)--no-coherency-test[skip the live GPU DMA coherency test (Linux)]' \
+        $help
+      ;;
+    ps)
+      _arguments -s \
+        '(-a --all)'{-a,--all}'[show all containers (default shows just running)]' \
+        '*'{-f,--filter}'=[filter output]:filter:_kido__ps_filter' \
+        '--format=[format output with a Go template, table TEMPLATE or json]:format:_kido__format_table' \
+        '(-n --last)'{-n,--last}'=[show the n last created containers (includes all states)]:count: _kido__message "number of containers"' \
+        '(-l --latest)'{-l,--latest}'[show the latest created container (includes all states)]' \
+        '--no-trunc[do not truncate output]' \
+        '(-q --quiet)'{-q,--quiet}'[only display container IDs]' \
+        '(-s --size)'{-s,--size}'[display total file sizes]' \
+        $help
+      ;;
+    pull)
+      _arguments \
+        '--force[replace an existing local image]' \
+        '(-q --quiet)'{-q,--quiet}'[suppress progress output]' \
+        $help \
+        '1:remote reference: _kido__message "REMOTE_REF such as ghcr.io/kido-sh/darwin:latest"' \
+        '2::local name: _kido__message "LOCAL_NAME[:TAG], default REMOTE_REF"'
+      ;;
+    push)
+      _arguments \
+        '(-q --quiet)'{-q,--quiet}'[suppress progress output]' \
+        $help \
+        '1:image:_kido__images' \
+        '2::remote reference: _kido__message "REMOTE_REF, default NAME[:TAG]"'
+      ;;
+    rename)
+      _arguments $help \
+        '1:container:_kido__containers' \
+        '2:new name: _kido__message "new container name"'
+      ;;
+    restart|stop)
+      _arguments \
+        '(-t --time)'{-t,--time}'=[seconds to wait for a clean shutdown before killing the VM (default 10)]:seconds: _kido__message "seconds"' \
+        $help \
+        '*:container:_kido__containers'
+      ;;
+    rm)
+      _arguments \
+        '(-f --force)'{-f,--force}'[kill and remove a running container]' \
+        $help \
+        '*:container:_kido__containers'
+      ;;
+    rmi)
+      _arguments \
+        '(-f --force)'{-f,--force}'[also remove the stopped containers made from the image, and every tag of an image ID]' \
+        $help \
+        '*:image:_kido__images'
+      ;;
+    save)
+      _arguments \
+        '(-o --output)'{-o,--output}'=[write to a file, instead of STDOUT]:file:_files' \
+        $help \
+        '*:image:_kido__images'
+      ;;
+    setup)
+      _arguments \
+        '--force[pull the base image again, and unpack QEMU again]' \
+        '--image=[the base image (REMOTE_REF) to pull; empty pulls nothing]:reference: _kido__message "REMOTE_REF, default ghcr.io/kido-sh/darwin"' \
+        '--image-name=[local NAME\[\:TAG\] for the base image (default darwin\:latest)]:name: _kido__message "NAME[:TAG]"' \
+        '--qemu-sha256=[SHA-256 of the --qemu-url archive (required with it)]:sha256: _kido__message "SHA-256 hex digest"' \
+        '--qemu-url=[install QEMU from this https URL or local .tar.xz instead of the pinned release]:archive:_kido__qemu_url' \
+        '--qemu-version=[directory name for --qemu-url under KIDO_HOME/qemu]:name: _kido__message "directory name, default custom-<sha prefix>"' \
+        $help
+      ;;
+    start)
+      _arguments -s \
+        '(-a --attach)'{-a,--attach}"[attach to the main process's output and return its exit status]" \
+        '(-i --interactive)'{-i,--interactive}"[attach the main process's stdin]" \
+        $help \
+        '*:container:_kido__containers'
+      ;;
+    tag)
+      _arguments $help \
+        '1:source image:_kido__images' \
+        '2:target image: _kido__message "TARGET_IMAGE[:TAG]"'
+      ;;
+    top)
+      _arguments $help \
+        '1:container:_kido__containers' \
+        '*:ps option: _kido__message "ps options for the guest, such as aux"'
+      ;;
+    upgrade)
+      _arguments \
+        '--check[only show whether a newer release exists]' \
+        '--version=[install this release instead of the latest one, even an older one]:version: _kido__message "release version such as 0.5.0"' \
+        $help
+      ;;
+    wait)
+      _arguments $help '*:container:_kido__containers'
+      ;;
+    image-import)
+      _arguments \
+        '--uuid=[root ext4 UUID (default: read from DIR)]:uuid: _kido__message "UUID"' \
+        $help \
+        '1:image directory:_files -/' \
+        '2:image name: _kido__message "NAME[:TAG]"'
+      ;;
+    image-prune|system-prune)
+      if [[ $leaf == image-prune ]]; then
+        _kido__prune_specs all 'remove all images no container uses'
+      else
+        _kido__prune_specs all 'also remove every image no container uses'
+      fi
+      _arguments -s $reply $help
+      ;;
+    container-prune|network-prune)
+      _kido__prune_specs
+      _arguments -s $reply $help
+      ;;
+    network-create)
+      _arguments \
+        '(-d --driver)'{-d,--driver}'=[driver (default vmnet)]:driver:((vmnet\:"vmnet network" bridge\:"alias of vmnet"))' \
+        '--internal[host-only: no route to the outside and no DNS]' \
+        '--subnet=[IPv4 subnet (default: the first free /24 from 192.168.128.0)]:subnet: _kido__message "IPv4 subnet such as 192.168.200.0/24"' \
+        $help \
+        '1:network name: _kido__message "network name"'
+      ;;
+    network-inspect)
+      _arguments \
+        '(-f --format)'{-f,--format}"=[format the output using a Go template, or 'json']:format:_kido__format_plain" \
+        $help \
+        '*:network:_kido__networks'
+      ;;
+    network-ls)
+      _arguments -s \
+        '*'{-f,--filter}'=[filter output]:filter:_kido__network_filter' \
+        '--format=[format output with a Go template, table TEMPLATE or json]:format:_kido__format_table' \
+        '--no-trunc[do not truncate the output]' \
+        '(-q --quiet)'{-q,--quiet}'[only display network IDs]' \
+        $help
+      ;;
+    network-rm)
+      _arguments $help '*:network:_kido__networks'
+      ;;
+  esac
+}
+
+_kido__qemu_url() {
+  if [[ $PREFIX == https://* ]]; then
+    _kido__message 'https URL of a QEMU .tar.xz archive'
+    return
+  fi
+  _alternative \
+    'files:QEMU archive:_files -g "*.tar.xz(-.)"' \
+    'urls:url: _kido__message "https:// URL"'
+}
+
+# Map `GROUP VERB` to the leaf that parses it.
+_kido__group_leaf() {
+  case $1:$2 in
+    image:build|image:history|image:load|image:pull|image:push|image:save|image:tag)
+      print -r -- $2 ;;
+    image:ls|image:list)          print -r -- images ;;
+    image:rm|image:remove)        print -r -- rmi ;;
+    image:inspect)                print -r -- inspect ;;
+    image:import|image:prune)     print -r -- image-$2 ;;
+    container:ls|container:list|container:ps)
+      print -r -- ps ;;
+    container:remove)             print -r -- rm ;;
+    container:prune)              print -r -- container-prune ;;
+    container:*)                  print -r -- $2 ;;
+    network:ls|network:list)      print -r -- network-ls ;;
+    network:rm|network:remove)    print -r -- network-rm ;;
+    network:*)                    print -r -- network-$2 ;;
+    system:info)                  print -r -- info ;;
+    system:df|system:prune)       print -r -- system-$2 ;;
+  esac
+}
+
+_kido__group() {
+  local curcontext="$curcontext" state line group=$1 leaf
+  local -a help
+  typeset -A opt_args
+
+  _kido__help_flags
+  help=( "${reply[@]}" )
+
+  _arguments -C \
+    $help \
+    '1:command:->verb' \
+    '*::argument:->args'
+
+  case $state in
+    verb)
+      _kido__group_verbs $group
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kido-$group-$words[1]:"
+      leaf="$(_kido__group_leaf $group $words[1])"
+      [[ -n $leaf ]] && _kido__leaf $leaf $group
+      ;;
+  esac
+}
+
+# `kido help COMMAND [VERB]`. `help` itself is not in the command map, so it
+# is not offered as its own argument.
+_kido__help() {
+  case $CURRENT in
+    2)
+      _kido__top_commands
+      ;;
+    3)
+      case $words[2] in
+        image|container|network|system) _kido__group_verbs $words[2] ;;
+      esac
+      ;;
+  esac
+}
+
+function _kido() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C \
+    '(- *)'{-h,--help}'[print usage]' \
+    '(- *)-help[(hidden alias for --help) print usage]' \
+    '(- *)'{-v,--version}'[print version information and quit]' \
+    '(- *)-version[(hidden alias for --version) print version information and quit]' \
+    '1:kido command:->command' \
+    '*::kido argument:->args'
+
+  case $state in
+    command)
+      local -a hidden
+      hidden=( 'help:(hidden) show help for a command or a management command verb' )
+      _kido__top_commands
+      _describe -t hidden-commands 'hidden command' hidden
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:kido-$words[1]:"
+      case $words[1] in
+        image|container|network|system)
+          _kido__group $words[1]
+          ;;
+        help)
+          _kido__help
+          ;;
+        system-df|image-*|container-*|network-*)
+          ;;
+        *)
+          _kido__leaf $words[1]
+          ;;
+      esac
+      ;;
+  esac
+}
+
+_kido "$@"
+
+# vim: ft=zsh sw=2 ts=2 et

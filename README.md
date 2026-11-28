@@ -54,6 +54,7 @@ fork, fix or wrote myself.
 | jira | [github.com/Netflix-Skunkworks/go-jira: simple jira command line client in Go](https://github.com/Netflix-Skunkworks/go-jira) |
 | json2struct | [github.com/yudppp/json2struct: Translate to Golang struct from json](https://github.com/yudppp/json2struct) |
 | kati | [github.com/google/kati: An experimental GNU make clone](https://github.com/google/kati) |
+| kido | [github.com/kido-sh/kido: Run macOS arm64 command-line tools in Darwin micro-VMs](https://github.com/kido-sh/kido) |
 | kubeval | [github.com/garethr/kubeval: Validate your Kubernetes configuration files, supports multiple Kubernetes versions](https://github.com/garethr/kubeval) |
 | kustomize | [kubernetes-sigs/kustomize: Customization of kubernetes YAML configurations](https://github.com/kubernetes-sigs/kustomize) |
 | mc | [github.com/minio/mc: Minio Client is a replacement for ls, cp, mkdir, diff and rsync commands for filesystems and object storage.](https://github.com/minio/mc) |
