@@ -33,45 +33,51 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.4.3 (Google Antigravity CLI)
+# agy 1.5.19 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.4.3 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.5.19 but appear
 # in no `--help` output.
 #
-# 1.4.3 over 1.2.8: `--effort` gained `xhigh` and `max`, `--mode` gained
-# `auto`; `agy plugin list` takes `--json` and `agy plugin validate` takes
-# `--strict` and `--json`. New hidden globals: `--remote-agent`,
-# `--read_host_bridge_token_from_stdin` and three `--protosanitizer_*`
-# switches. `--host_bridge_token` was removed. Projects moved from
-# `<gemini_dir>/projects.json` to one file per project under
-# `<gemini_dir>/config/projects/`, and plain `agy plugin list` is no longer
-# JSON, so both dynamic helpers read the new sources.
+# 1.5.19 over 1.4.3: two new subcommands, `agy acp` (the Agent Client
+# Protocol stdio server, with its own flag set) and `agy conversations
+# list|clean`; root `-r`/`--resume` (aliases for `--conversation`) and
+# `--settings`; `--remote-agent` is now documented. `agy plugin validate`
+# accepts `-h`/`--help` and also takes a `.zip`, an https or GitHub URL, or
+# a marketplace.json. New hidden globals: `--enable_product_api`,
+# `--AuditLogPath` and `--AuditLogVerbose`. `--cdp_port`,
+# `--local_chrome_user_data_dir` and `--local_chrome_headless` became retired
+# flags: still accepted so old command lines parse, but ignored. They stay in
+# the hidden set, marked retired, so a later diff does not report them as new.
 #
-# `agy --help` lists all twelve top-level subcommands and `agy plugin` all
+# `agy --help` lists all fourteen top-level subcommands and `agy plugin` all
 # nine of its verbs. The hidden subcommands are:
 #   - `agy remote-control serve`, the foreground daemon that `start` registers
 #     with launchd/systemd. It takes no options of its own (the daemon's
 #     global flags go before `remote-control`) and refuses to run before
 #     sign-in.
-#   - `help` under `agy mcp` and `agy remote-control`, which prints the same
-#     usage text as `-h`.
+#   - `help` under `agy mcp`, `agy remote-control` and `agy conversations`,
+#     which prints the same usage text as `-h`.
 # The single hidden subcommand option is `agy plugin import --force`, named
 # only in the "already imported, use --force to re-import" line.
 #
+# `agy acp` parses its own flag set: none of the root flags (not even
+# `--model`, `--mode` or `--version`) are accepted after `acp`, and every one
+# of its flags is printed by `agy acp --help`, so it has no hidden items.
+#
 # Where `-h`/`--help` is actually accepted differs per subcommand, and agy is
 # unforgiving about it:
-#   - `agent`, `agents`, `changelog`, `models`, `install`, `mic-serve`,
-#     every `mcp` verb and `remote-control start|status|stop` accept them.
-#   - `agy plugin`, `agy mcp` and `agy remote-control` accept them as aliases
-#     for their usage text.
+#   - `acp`, `agent`, `agents`, `changelog`, `models`, `install`,
+#     `mic-serve`, every `mcp` and `conversations` verb,
+#     `remote-control start|status|stop` and `plugin validate` accept them.
+#   - `agy plugin`, `agy mcp`, `agy conversations` and `agy remote-control`
+#     accept them as aliases for their usage text.
 #   - `agy update` defines no flags at all and rejects `-h` outright.
 #   - `agy help` reads its first word as a subcommand name, so `-h` comes back
 #     as `unknown subcommand: -h`.
-#   - the `plugin` verbs parse no flags except `list --json`,
-#     `validate --strict --json` and `import --force`: `agy plugin uninstall
-#     -h` tries to uninstall a plugin literally named `-h`, and `list` and
-#     `validate` reject `-h` as an unknown option.
+#   - the other `plugin` verbs parse no flags except `list --json` and
+#     `import --force`: `agy plugin uninstall -h` tries to uninstall a plugin
+#     literally named `-h`, and `list` rejects `-h` as an unknown option.
 # None of those exceptions are offered below.
 #
 # -----------------------------------------------------------------------------
@@ -211,14 +217,29 @@ _agy__projects() {
   fi
 }
 
-# Conversation stores are one SQLite file per conversation UUID, newest first.
+# `agy conversations list --limit=0` is local and fast; each row is
+#   <uuid>  <size> <unit>  <YYYY-MM-DD HH:MM>  <status>  <title...>
+# Rows are re-sorted newest first by their timestamp, since the command only
+# sorts by size or oldest first. When it prints nothing, fall back to the
+# store itself: one SQLite file per conversation UUID.
 _agy__conversations() {
-  local dir
-  local -a ids
+  local row dir
+  local -a lines fields rows ids
 
-  dir="$(_agy__app_data_dir)/conversations"
-  if [[ -d ${dir} ]]; then
-    ids=( ${dir}/*.db(Nom:t:r) )
+  _agy__state_args
+  lines=( ${(f)"$(_call_program conversations agy ${reply} conversations list --limit=0 2>/dev/null </dev/null)"} )
+  for row in ${(M)lines:#[[:xdigit:]](#c8)-*}; do
+    fields=( ${=row} )
+    (( ${#fields} >= 7 )) || continue
+    rows+=( "${fields[4]} ${fields[5]}"$'\0'"${fields[1]}:${fields[7,-1]}" )
+  done
+  for row in ${(On)rows}; do
+    ids+=( "${row#*$'\0'}" )
+  done
+
+  if (( ! ${#ids} )); then
+    dir="$(_agy__app_data_dir)/conversations"
+    [[ -d ${dir} ]] && ids=( ${dir}/*.db(Nom:t:r) )
   fi
 
   if (( ${#ids} )); then
@@ -262,9 +283,11 @@ _agy__installed_plugins() {
 _agy__top_commands() {
   local -a commands
   commands=(
+    'acp:start the Agent Client Protocol (ACP) stdio server'
     'agent:list available agents'
     'agents:list available agents (alias for agent)'
     'changelog:show changelog and release notes'
+    'conversations:manage saved conversations (list, clean)'
     'help:show help for subcommands'
     'install:configure environment paths and shell settings'
     'mcp:manage MCP servers (add, remove, list, enable, disable)'
@@ -319,6 +342,16 @@ _agy__remote_control_commands() {
   _describe -t remote-control-commands 'remote-control command' commands
 }
 
+_agy__conversations_commands() {
+  local -a commands
+  commands=(
+    'clean:delete old or specific saved conversations'
+    'help:(hidden) show conversations usage'
+    'list:list saved conversations and disk usage'
+  )
+  _describe -t conversations-commands 'conversations command' commands
+}
+
 _agy__plugin_import_sources() {
   local -a sources
   sources=(
@@ -328,6 +361,17 @@ _agy__plugin_import_sources() {
   _alternative \
     "sources:import source:((${(j: :)${(@q)sources}}))" \
     'directories:plugin directory:_files -/'
+}
+
+# `--settings` takes either inline JSON or a path to a JSON file.
+_agy__settings() {
+  if [[ $PREFIX == [[:space:]]#\{* ]]; then
+    _agy__message 'JSON object of settings.json keys'
+    return
+  fi
+  _alternative \
+    'files:settings file:_files -g "*.json(-.)"' \
+    'json:inline settings: _agy__message "JSON object such as {\"model\":\"...\"}"'
 }
 
 # Help flags shared by every subcommand.
@@ -344,7 +388,7 @@ _agy__top_option_specs() {
     '*--add-dir=[add a directory to the workspace (repeatable)]:directory:_files -/'
     '--agent=[agent for the current CLI session]:agent:_agy__agents'
     '(-c --continue)'{-c,--continue}'[continue the most recent conversation]'
-    '--conversation=[resume a previous conversation by ID]:conversation:_agy__conversations'
+    '(-r --resume --conversation)'{-r,--resume,--conversation}'=[resume a previous conversation by ID]:conversation:_agy__conversations'
     '--dangerously-skip-permissions[auto-approve all tool permission requests without prompting]'
     '--disable-slash-commands[disable slash command and skill expansion in print mode]'
     '--effort=[reasoning effort for the current CLI session]:effort:(low medium high xhigh max)'
@@ -359,8 +403,10 @@ _agy__top_option_specs() {
     '--print-timeout=[time limit for print mode; 0 waits until the turn completes]:duration: _agy__message "duration such as 5m0s"'
     '--project=[project ID or project name for the current CLI session]:project:_agy__projects'
     '(-i --prompt-interactive -p --print --prompt)'{-i,--prompt-interactive}'=[run an initial prompt interactively and continue the session]:prompt: _agy__message "prompt"'
+    "--remote-agent[run this session's conversations on remote agents; --project then names a remote project]"
     '--remote-control[create a remote connection for the CLI session on start up]'
     '--sandbox[run in a sandbox with terminal restrictions enabled]'
+    '--settings=[settings for this session only, never saved: JSON object of settings.json keys, inline or as a file]:settings:_agy__settings'
     '(- *)-h[show help]'
     '(- *)--help=-[show help, optionally filtering flags by regexp]::pattern: _agy__message "flag name regexp"'
 
@@ -368,16 +414,13 @@ _agy__top_option_specs() {
     '--hub[(hidden) run in hub server mode serving the Antigravity Hub web UI on a local port]'
     '--hub-port=[(hidden) port for the hub web UI, 0 selects the default]:port: _agy__message "port number"'
     '--remote-control-name=[(hidden) instance name for remote control mode]:name: _agy__message "instance name"'
-    "--remote-agent[(hidden) run this session's conversations on remote agents; --project then names a remote project ID]"
+    '--enable_product_api[(hidden) serve the Product API]'
 
     # --- hidden: stripped from --help in external builds -------------------
     '--app_data_dir=[(hidden) path where application data is stored, relative to the Gemini dir]:directory:_files -/'
     '--gemini_dir=[(hidden) path where Gemini files are stored]:directory:_files -/'
     '--bg-updater[(hidden) run as background update worker]'
-    '--cdp_port=[(hidden) port for the Chrome DevTools Protocol]:port: _agy__message "port number"'
     '--use_local_chrome[(hidden) use a local Chrome instance]'
-    '--local_chrome_headless[(hidden) run local Chrome in headless mode]'
-    '--local_chrome_user_data_dir=[(hidden) Chrome user data directory]:directory:_files -/'
     '--release_base_url=[(hidden) base URL of the release server for the auto-updater]:url: _agy__message "release server base url"'
     '--csrf_token=[(hidden) CSRF token for the language server]:token: _agy__message "csrf token"'
     '--host_bridge_url=[(hidden) loopback base URL of a host that serves HostBridgeService]:url: _agy__message "loopback url such as http://127.0.0.1:PORT"'
@@ -404,6 +447,15 @@ _agy__top_option_specs() {
     '--protosanitizer_use_old_annotation_sets[(hidden) use old Datapol annotation sets for proto data sanitization]'
     '--protosanitizer_use_streamz_for_sanitization_monitoring[(hidden) export sanitization metrics on /streamz]'
     '--protosanitizer_use_sensitivity_based_logic[(hidden) use sensitivity-based field sanitizers for proto data sanitization]'
+
+    # --- hidden: terminal sandbox proxy ------------------------------------
+    '--AuditLogPath=[(hidden) path for structured sandbox proxy audit logs (JSONL); empty disables them]:path:_files'
+    '--AuditLogVerbose[(hidden) also log ALLOW decisions in the sandbox proxy audit log]'
+
+    # --- hidden: retired, still accepted so old command lines parse --------
+    '--cdp_port=[(hidden) retired flag, accepted and ignored]:port: _agy__message "ignored"'
+    '--local_chrome_headless[(hidden) retired flag, accepted and ignored]'
+    '--local_chrome_user_data_dir=[(hidden) retired flag, accepted and ignored]:directory:_files -/'
   )
 }
 
@@ -524,8 +576,8 @@ _agy__complete_plugin() {
 
   # The plugin verbs parse almost no flags: a leading -h becomes a positional,
   # and `agy plugin uninstall -h` really does try to uninstall a plugin named
-  # "-h". Only `list --json`, `validate --strict --json` and `import --force`
-  # are read.
+  # "-h". Only `list --json`, `import --force` and `validate --strict --json
+  # -h --help` are read.
   case $words[1] in
     list)
       _arguments -s '--json[print installed plugins as JSON]'
@@ -543,9 +595,10 @@ _agy__complete_plugin() {
       ;;
     validate)
       _arguments -s \
-        '--strict[fail on warnings as well as errors]' \
-        '--json[print a machine-readable report]' \
-        '1::plugin directory or plugin.json:_files -g "plugin.json(-.)"'
+        '--strict[also fail on warnings]' \
+        '--json[print the report as JSON]' \
+        ${specs[@]} \
+        '1::target, default the current directory:_agy__plugin_validate_target'
       ;;
     link)
       _arguments -s \
@@ -556,6 +609,18 @@ _agy__complete_plugin() {
       _agy__message "agy plugin help takes no options or arguments"
       ;;
   esac
+}
+
+# A plugin directory or its plugin.json, a plugin .zip, a marketplace.json,
+# or an https URL to a zip, a marketplace.json or a GitHub repository.
+_agy__plugin_validate_target() {
+  if [[ $PREFIX == https://* ]]; then
+    _agy__message 'https URL: a plugin .zip, a marketplace.json or a github.com repository'
+    return
+  fi
+  _alternative \
+    'files:plugin directory, plugin.json, marketplace.json or .zip:_files -g "(plugin|marketplace).json(-.) *.zip(-.)"' \
+    'urls:url: _agy__message "https://github.com/<owner>/<repo>/tree/<branch>/<path>"'
 }
 
 _agy__plugin_install_target() {
@@ -602,6 +667,83 @@ _agy__complete_remote_control() {
   esac
 }
 
+# `agy acp` parses its own flag set; the root flags are all rejected after
+# `acp`, so none of them are offered here.
+_agy__complete_acp() {
+  local -a specs
+  _agy__help_flags
+  specs=("${reply[@]}")
+
+  _arguments -s \
+    '*--add-dir=[add a directory to the workspace (repeatable)]:directory:_files -/' \
+    '--agent=[agent for the ACP session]:agent:_agy__agents' \
+    '(--app-data-dir --app_data_dir)'{--app-data-dir,--app_data_dir}'=[path where application data is stored]:directory:_files -/' \
+    '--cli_dir_name=[subdirectory under app_data_dir for CLI settings and logs]:name: _agy__message "directory name"' \
+    '(--log-file --cli_log_file)'{--log-file,--cli_log_file}'=[override ACP log file path]:path:_files' \
+    '--cloud_code_endpoint=[CCPA API URL]:url: _agy__message "url, default https://daily-cloudcode-pa.googleapis.com"' \
+    '--dangerously-skip-permissions[auto-approve all tool permission requests]' \
+    '(--disable-telemetry --disable_telemetry)'{--disable-telemetry,--disable_telemetry}'[disable telemetry]' \
+    '(--gemini-dir --gemini_dir)'{--gemini-dir,--gemini_dir}'=[path where Gemini files are stored]:directory:_files -/' \
+    "(--ide-mcp-port --ide_mcp_port)"{--ide-mcp-port,--ide_mcp_port}"=[port for host IDE tools MCP server (requires nc in \$PATH)]:port: _agy__message 'port number (default 0)'" \
+    '--include-default-customizations=-[include default customizations (default true)]::bool:(true false)' \
+    '--is_google3_workspace[whether running in Google environment]' \
+    '--is_google_internal[deprecated: use --is_google3_workspace]' \
+    '--login[log in with Google interactively, then exit (ACP terminal auth)]' \
+    '--override_user_agent_name=[override user agent name for HTTP requests]:name: _agy__message "user agent name"' \
+    '--process-per-session[serve each session from an isolated worker process]' \
+    '--sandbox[run in a sandbox with terminal restrictions enabled]' \
+    '--stdio[use stdio JSON-RPC transport (default)]' \
+    '--use_stubby_auth[use LOAS auth]' \
+    '--worker[serve a single session for an ACP front process (internal)]' \
+    ${specs[@]}
+}
+
+_agy__complete_conversations() {
+  local curcontext="$curcontext" state line
+  local -a specs
+  typeset -A opt_args
+
+  _agy__help_flags
+  specs=("${reply[@]}")
+
+  _arguments -C -s \
+    ${specs[@]} \
+    '1:conversations command:->command' \
+    '*::conversations argument:->args'
+
+  case $state in
+    command)
+      _agy__conversations_commands
+      return
+      ;;
+  esac
+
+  curcontext="${curcontext%:*:*}:agy-conversations-$words[1]:"
+
+  case $words[1] in
+    list)
+      _arguments -s \
+        '--limit=[maximum conversations to show, 0 for all (default 20)]:count: _agy__message "number, 0 for all"' \
+        '--sort=[sort order (default size)]:order:(size age)' \
+        ${specs[@]}
+      ;;
+    clean)
+      # Without a filter or an id, clean refuses to run.
+      _arguments -s \
+        '--dry-run[preview matched conversations without modifying disk]' \
+        '--keep-recent=[always keep the N most recently modified conversations]:count: _agy__message "number of conversations"' \
+        '--min-size=[match conversations at least this size]:size: _agy__message "size such as 500KB, 50MB, 1GB"' \
+        '--older-than=[match conversations older than this duration]:duration: _agy__message "duration such as 24h, 2w, 30d"' \
+        '(-y --yes)'{-y,--yes}'[skip confirmation prompt]' \
+        ${specs[@]} \
+        '*:conversation:_agy__conversations'
+      ;;
+    help)
+      _agy__message "agy conversations help takes no options or arguments"
+      ;;
+  esac
+}
+
 # `help` takes a bare subcommand name; -h and --help land in the same slot and
 # come back as "unknown subcommand", so they are deliberately not offered.
 _agy__complete_help() {
@@ -630,6 +772,12 @@ function _agy() {
     args)
       curcontext="${curcontext%:*:*}:agy-$words[1]:"
       case $words[1] in
+        acp)
+          _agy__complete_acp
+          ;;
+        conversations)
+          _agy__complete_conversations
+          ;;
         agent|agents|changelog|models)
           _agy__complete_help_only_leaf
           ;;
