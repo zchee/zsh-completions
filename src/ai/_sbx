@@ -35,65 +35,84 @@
 #
 # https://github.com/docker/sbx-releases
 #
-# sbx (Docker Sandboxes) v0.49.1-539-g178d51002
-#   Homebrew cask sbx@nightly, build nightly-202610200317-178d510
+# sbx (Docker Sandboxes) v0.54.1-3434-g111eb45f1a
+#   Homebrew cask sbx@nightly, build nightly-202611271336-111eb45
 #
-# Derived from `sbx <path> --help` over all 124 documented command paths, then
+# Derived from `sbx <path> --help` over all 128 documented command paths, then
 # extended with the surface the help output suppresses; every added item was
 # verified against sbx as shipped.
 #
 # Items marked "(hidden)" are accepted by sbx but never listed by `--help`:
 #
-#   * commands:  events, gui (+ status), inspect, mount, umount,
-#                compose (+ up/down/pull/stop/metadata, the Docker Compose
-#                provider entrypoint), ssh (+ setup, known-hosts, proxy),
-#                ssh-connect, docker-cli-plugin-metadata, daemon inspect,
-#                policy approval (+ inspect/ls/respond, feature-gated),
-#                setup ssh-key (+ initialize/remove/rotate, feature-gated)
+#   * commands:  events, mount, umount, compose (+ up/down/pull/stop/
+#                metadata, the Docker Compose provider entrypoint), ssh
+#                (+ setup, known-hosts, proxy), ssh-connect, upload-pack,
+#                ports (deprecated; use port), schedule (+ create, inspect,
+#                ls, rm, run, runs, runs inspect, update; cloud-only),
+#                daemon inspect, policy set-default (deprecated; use
+#                policy init), setup ssh-key (+ initialize, remove,
+#                rotate, show)
 #   * flags:     --app-name, --ui-origin, --cloud-api-url (root, persistent);
-#                create/run: --branch, --no-share-skills, --secrets;
-#                run and create <agent>: --patch-settings;
+#                create/run: --branch, --no-share-skills, --secrets,
+#                --display, --nested, --4k, --gpu, --usb, --patch-settings;
 #                run: --model, --provider, --overflow-provider,
-#                --overflow-model, --variant (feature.model);
-#                secret ls/rm: --host, --env-name, --placeholder;
+#                --overflow-model, --variant;
+#                env create/run: --nested;
+#                secret rm: --host, --env-name;
 #                secret set/set-custom: --backend;
 #                daemon start: --launcher, --launch-deadline;
-#                settings ls: --all
+#                settings ls: --all; logout: -f/--force;
+#                upload-pack: --sandbox-id;
+#                schedule create/update: --kit, --mount, -t/--template
 #   * deprecated (hidden, still parsed): -g/--global on secret rm/set/
 #                set-custom and on policy allow|deny|rm network;
 #                mcp add --skip_auth (use --skip-auth)
-#   * gated:     --display, --nested, --4k, --gpu, --usb (create/run; env run
-#                has --nested) are registered behind the feature flags
-#                feature.sandbox-{display,nested,4k,gpu,usb}, so they parse
-#                but only act when the feature is on
 #
-# Removed since v0.42: `ssh setup remove` (now the documented
-# `setup ssh remove`), `policy init set-default`, run's --detached, and the
-# hidden `--env` filter on secret ls/rm (renamed --env-name). `settings list`
-# became an alias of the documented `settings ls`.
+# Changed since v0.49.1: the eight `create <agent>` subcommands are gone;
+# the agent (claude, codex, copilot, cursor, devin, docker-agent, droid,
+# kiro, opencode, shell) or a kit path is now create's first argument,
+# completed from sbx itself. `port ls|publish|unpublish` replaces `ports`,
+# which stays as a hidden deprecated command. New documented commands: df,
+# daemon logs, template prune, policy check http. `inspect`, `policy
+# approval` and the secret ls --host/--env-name/--placeholder filters (and
+# secret rm --placeholder) are documented now. `gui` and
+# `docker-cli-plugin-metadata` were removed. --display, --nested, --gpu and
+# --usb are plain hidden flags now, no longer behind feature flags.
 #
 # Aliases (ls/list, rm/remove/delete, secret rm unset, skills add a,
-# skills update upgrade, volume inspect get, create docker-agent cagent, and
-# the rest sbx prints) are completed too; sbx lists them only in the aliased
-# command's own --help.
+# skills update upgrade, volume inspect get, and the rest sbx prints) are
+# completed too; sbx lists them only in the aliased command's own --help.
 #
 # Values for positional arguments come from sbx's own completion endpoint
-# (`sbx __complete ...`), which resolves sandbox names, MCP servers, secret
-# services, settings keys, templates, volumes and policy profiles.
+# (`sbx __complete ...`), which resolves agents and kits, sandbox names, MCP
+# servers, secret services, settings keys, templates, volumes and policy
+# profiles.
 #
-# The completion RPC itself -- `__complete` and `__completeNoDesc` -- is
-# deliberately left out: it is plumbing for this file to call, not a command
-# anyone types. `docker-cli-plugin-metadata` and `compose` are kept: they
-# are host handshakes (docker/cli and Docker Compose), and both run by hand.
+# Deliberately left out: the completion RPC itself (`__complete` and
+# `__completeNoDesc`), which is plumbing for this file to call, not a command
+# anyone types; and exec / env exec --detach-keys, registered only to say
+# "Unsupported for exec sessions, which cannot detach". `compose`,
+# `ssh-connect` and `upload-pack` are kept: they are entry points that
+# Docker Compose, ssh and git call, and a person writes them into those
+# tools' configuration by hand.
 #
 # -----------------------------------------------------------------------------
 
 (( $+functions[_sbx__dyn] )) || _sbx__dyn() {
+  # Values come from cobra's own completion endpoint. When it returns no values,
+  # its trailing `:N` directive still says what the position takes: bit 16
+  # means directories, bit 8 means files with the listed extensions, and
+  # without bit 4 any file. That is how `create AGENT <TAB>` reaches a path.
   local tag=${1:-value} line value description
+  local -i directive=0
   local -a request lines values
   request=( ${_sbx_words[2,$(( _sbx_cur - 1 ))]} "" )
   lines=( ${(f)"$(_call_program sbx-complete ${(q)_sbx_prog} __complete ${(q)request} 2>/dev/null)"} )
   for line in $lines; do
+    if [[ $line == :<-> ]]; then
+      directive=${line#:}
+      continue
+    fi
     [[ -z $line || $line == :* || $line == 'Completion ended'* || $line == -* ]] && continue
     value=${line%%$'\t'*}
     description=${line#*$'\t'}
@@ -104,7 +123,23 @@
       values+=( "${value//:/\\:}:${description}" )
     fi
   done
-  (( $#values )) || return 1
+  if (( directive & 8 )) && (( $#values )); then
+    _files -g "*.(${(j:|:)${values%%:*}})"
+    return
+  fi
+  if (( ! $#values )); then
+    (( directive & 1 )) && return 1
+    if (( directive & 16 )); then
+      _files -/
+      return
+    fi
+    if (( directive & 4 )); then
+      _message -e sbx-values "$tag"
+      return 1
+    fi
+    _files
+    return
+  fi
   _describe -t sbx-values $tag values
 }
 
@@ -118,15 +153,21 @@ function _sbx() {
   global_opts=(
     "(--cloud)--cloud[Dispatch to Docker Cloud Sandboxes API instead of local sandboxd (supported by a growing set of verbs — run 'sbx...]"
     "(-D --debug)"{-D,--debug}"[Enable debug logging]"
+    "(--no-input)--no-input[Never prompt; commands that need an answer fail with the command to run instead]"
+    "(--version)--version[Show version information Use \"sbx COMMAND --help\" for more information about a command. For more help, see...]"
     "(- : *)"{-h,--help}"[Show help for the command]"
     "(--app-name)--app-name=[(hidden) Storagekit application name for isolated daemon instance (for development/debugging)]:app-name:"
     "(--ui-origin)--ui-origin=[(hidden) Internal source of a CLI session launched from a UI]:ui-origin:"
     "(--cloud-api-url)--cloud-api-url=[(hidden) Cloud Sandboxes API base URL for --cloud, and for move, login, and the TUI. Defaults to prod...]:cloud-api-url:"
   )
 
+  # `(-)` stops option parsing at the command word. Without it a global flag
+  # typed after the command (`sbx run -D --na`) is taken as this level's,
+  # the command's arguments never start, and its options vanish. Every
+  # handler adds $global_opts again, so the global flags stay available.
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -138,10 +179,12 @@ function _sbx() {
         "cp:Copy files or directories between a sandbox and the host"
         "create:Create a sandbox for an agent"
         "daemon:Manage sandboxd daemon"
+        "df:Show runtime disk usage"
         "diagnose:Diagnose common issues with your sbx installation"
         "env:(Experimental) Manage sandboxes declaratively from an sbxenv.yaml file"
         "exec:Execute a command inside a sandbox"
         "help:Help about any command"
+        "inspect:Show details for a sandbox"
         "kit:(Experimental) Manage kit artifacts"
         "login:Sign in to Docker"
         "logout:Stop running local sandboxes and sign out of Docker"
@@ -149,7 +192,7 @@ function _sbx() {
         "mcp:Manage MCP servers"
         "move:Move a sandbox between local and cloud"
         "policy:Manage sandbox policies"
-        "ports:Manage sandbox port publishing"
+        "port:Manage sandbox port publishing"
         "prune:Remove all stopped sandboxes"
         "reset:Reset all sandboxes and clean up state"
         "rm:Remove one or more sandboxes"
@@ -163,16 +206,16 @@ function _sbx() {
         "ttl:Show or extend a cloud sandbox's TTL"
         "tui:Open the interactive TUI dashboard"
         "version:Show Docker Sandboxes version information"
-        "volume:Manage persistent volumes (cloud-only)"
+        "volume:Manage persistent volumes"
         "events:(hidden) Stream sandbox events from the daemon"
-        "gui:(hidden) Manage GUI systray app"
-        "inspect:(hidden) Show details for a sandbox"
         "mount:(hidden) Bind-mount a host path inside a running sandbox"
         "umount:(hidden) Remove a runtime bind mount from a sandbox"
         "compose:(hidden) Docker Compose provider entrypoint"
         "ssh:(hidden) Configure SSH access to sandboxes (experimental)"
         "ssh-connect:(hidden) Internal ProxyCommand helper: mint a cert if needed and pipe to the gateway"
-        "docker-cli-plugin-metadata:(hidden) Print the Docker CLI plugin metadata JSON"
+        "upload-pack:(hidden) Run git-upload-pack on a sandbox's clone (git's uploadpack command for a sandbox remote)"
+        "ports:(hidden) List, publish, or unpublish sandbox ports (deprecated; use sbx port)"
+        "schedule:(hidden) Manage scheduled cloud sandbox runs (cloud-only)"
         "delete:(alias of rm)"
         "list:(alias of ls)"
         "remove:(alias of rm)"
@@ -200,11 +243,11 @@ function _sbx() {
         daemon)
           _sbx__daemon && ret=0
           ;;
+        df)
+          _sbx__df && ret=0
+          ;;
         diagnose)
           _sbx__diagnose && ret=0
-          ;;
-        docker-cli-plugin-metadata)
-          _sbx__docker_cli_plugin_metadata && ret=0
           ;;
         env)
           _sbx__env && ret=0
@@ -214,9 +257,6 @@ function _sbx() {
           ;;
         exec)
           _sbx__exec && ret=0
-          ;;
-        gui)
-          _sbx__gui && ret=0
           ;;
         help)
           _sbx__dyn "command" && ret=0
@@ -248,6 +288,9 @@ function _sbx() {
         policy)
           _sbx__policy && ret=0
           ;;
+        port)
+          _sbx__port && ret=0
+          ;;
         ports)
           _sbx__ports && ret=0
           ;;
@@ -262,6 +305,9 @@ function _sbx() {
           ;;
         run)
           _sbx__run && ret=0
+          ;;
+        schedule)
+          _sbx__schedule && ret=0
           ;;
         secret|secrets)
           _sbx__secret && ret=0
@@ -295,6 +341,9 @@ function _sbx() {
           ;;
         umount)
           _sbx__umount && ret=0
+          ;;
+        upload-pack)
+          _sbx__upload_pack && ret=0
           ;;
         version)
           _sbx__version && ret=0
@@ -330,7 +379,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -436,7 +485,7 @@ function _sbx() {
   _arguments -C -s -S \
     $global_opts \
     $opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -539,7 +588,7 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(-L --follow-link)"{-L,--follow-link}"[Follow symbolic links in the source path]"
+    "(-L --follow-link)"{-L,--follow-link}"[Follow symbolic links in the source path (cloud: does not follow links inside downloaded directories)]"
   )
 
   _arguments -s -S \
@@ -567,9 +616,10 @@ function _sbx() {
     "*--kit-args-file=[(Experimental) File of name=value kit arguments, one per line (can be repeated); --kit-arg overrides]:kit-args-file:"
     "(-m --memory)"{-m+,--memory=}"[Memory limit in binary units (e.g., 512m, 8g). Minimum: 512 MiB. Default: 50% of host memory, clamped to 512 MiB–32...]:memory:"
     "*--mount=[Bind a host directory to a kit host-mount@1 path (can be repeated): HOST:SANDBOX_PATH. Can only be used when...]:mount:"
-    "(--name)--name=[Name for the sandbox (defaults to <agent>-<workdir>; at least two characters, starting with a letter or number,...]:name:"
+    "(--name)--name=[Name for the sandbox (default: <agent>-<workdir>; 2–63 ASCII letters, numbers, hyphens or periods; each...]:name:"
     "(--no-progress)--no-progress[Suppress progress output]"
     "(--on-timeout)--on-timeout=[What happens when --ttl lapses: 'stop' stops the sandbox in place so it can be started again later, 'restart' keeps...]:on-timeout:(delete stop)"
+    "(--page-size)--page-size=[Guest kernel page size: 4k, 16k or 64k. Default: the host page size when that kernel is installed, else 4k]:page-size:"
     "(--platform)--platform=[Target platform: linux/amd64 or linux/arm64 (cloud only). With --image-ref, omitting it lets the server resolve the...]:platform:(linux/amd64 linux/arm64)"
     "(--profile)--profile=[Governance profile to assign to the sandbox]:profile:"
     "*"{-p+,--publish=}"[Publish a sandbox port to the host (can be repeated): \[\[HOST_IP:\]HOST_PORT:\]SANDBOX_PORT\[/PROTOCOL\]]:publish:"
@@ -577,201 +627,23 @@ function _sbx() {
     "(--skills)--skills=[Shared skills store mode for the agent's skills directory (e.g. ~/.claude/skills): off, readonly (store linked in...]:skills:(off readonly readwrite)"
     "*--static-mcp=[MCP server names that form the sandbox's fixed (static) MCP set. Accepts a comma-separated list (--static-mcp...]:static-mcp:"
     "(-t --template)"{-t+,--template=}"[Container image to use for the sandbox (default: agent-specific image)]:template:"
-    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive; cloud only;...]:duration:"
+    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive), up to your...]:duration:"
     "*"{-v+,--volume=}"[(Experimental) Attach an existing persistent volume, NAME:MOUNTPATH (cloud only, experimental; repeatable)]:volume:"
     "(--branch)--branch=[(hidden) Git branch name (used with --clone)]:branch:"
     "(--no-share-skills)--no-share-skills[(hidden) Disable mounting a persistent shared skills directory (e.g. ~/.claude/skills). Applies only when creating a...]"
     "(--secrets)--secrets=[(hidden) Secrets scope (global|local)]:secrets:(global local)"
-    "(--display)--display[(hidden) Provision a wayland display socket inside the sandbox; container windows render on the host compositor...]"
-    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM, macOS Apple Silicon M3+ only (feature.sandbox-nested)]"
-    "(--4k)--4k[(hidden) Force the 4k-page guest kernel for workloads incompatible with larger memory pages; macOS hosts only...]"
-    "(--gpu)--gpu[(hidden) Pass the host GPU through to the sandbox; Linux x86_64, single NVIDIA GPU (feature.sandbox-gpu)]"
-    "*--usb=[(hidden) Pass a host USB device through to the sandbox, e.g. abcd:1234 or id=1234:ABCD,serial=SERIAL...]:usb:"
-  )
-
-  _arguments -C -s -S \
-    $global_opts \
-    $opts \
-    "1: :->command" \
-    "*:: :->args" && ret=0
-
-  case $state in
-    command)
-      local -a commands
-      commands=(
-        "claude:Create a sandbox for claude"
-        "codex:Create a sandbox for codex"
-        "cursor:Create a sandbox for cursor"
-        "devin:Create a sandbox for devin"
-        "docker-agent:Create a sandbox for docker-agent"
-        "gemini:Create a sandbox for gemini"
-        "opencode:Create a sandbox for opencode"
-        "shell:Create a sandbox for shell"
-        "cagent:(alias of docker-agent)"
-      )
-      _describe -t commands "create command" commands && ret=0
-      _sbx__dyn "argument" && ret=0
-      ;;
-    args)
-      case $words[1] in
-        claude)
-          _sbx__create__claude && ret=0
-          ;;
-        codex)
-          _sbx__create__codex && ret=0
-          ;;
-        cursor)
-          _sbx__create__cursor && ret=0
-          ;;
-        devin)
-          _sbx__create__devin && ret=0
-          ;;
-        cagent|docker-agent)
-          _sbx__create__docker_agent && ret=0
-          ;;
-        gemini)
-          _sbx__create__gemini && ret=0
-          ;;
-        opencode)
-          _sbx__create__opencode && ret=0
-          ;;
-        shell)
-          _sbx__create__shell && ret=0
-          ;;
-        *)
-          _sbx__dyn 'agent sandbox_kit path' && ret=0
-          ;;
-      esac
-      ;;
-  esac
-
-  return ret
-}
-(( $+functions[_sbx__create__claude] )) || _sbx__create__claude() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
+    "(--display)--display[(hidden) Provision a wayland display socket inside the sandbox; container windows render on the host compositor]"
+    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM (macOS Apple Silicon M3+ only)]"
+    "(--4k)--4k[(hidden) Force the 4k-page guest kernel (for workloads incompatible with larger memory pages, e.g. jemalloc); same...]"
+    "(--gpu)--gpu[(hidden) Pass the host GPU through to the sandbox (Linux x86_64 or arm64 with 4k or 64k pages; single NVIDIA GPU;...]"
+    "*--usb=[(hidden) Pass a host USB device through to the sandbox (can be repeated), e.g. abcd:1234 or id=1234:ABCD,serial=SERIAL]:usb:"
     "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
   )
 
   _arguments -s -S \
     $global_opts \
     $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__codex] )) || _sbx__create__codex() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__cursor] )) || _sbx__create__cursor() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__devin] )) || _sbx__create__devin() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__docker_agent] )) || _sbx__create__docker_agent() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__gemini] )) || _sbx__create__gemini() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__opencode] )) || _sbx__create__opencode() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__create__shell] )) || _sbx__create__shell() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: :_files -/" && ret=0
+    "*: : _sbx__dyn 'agent sandbox_kit path'" && ret=0
 
   return ret
 }
@@ -781,7 +653,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -789,6 +661,7 @@ function _sbx() {
       local -a commands
       commands=(
         "log-level:Show or change sandboxd's per-category log levels"
+        "logs:Show the sandboxd daemon log"
         "restart:Restart the sandboxd daemon"
         "start:Start the sandboxd daemon"
         "status:Show sandboxd daemon status"
@@ -804,6 +677,9 @@ function _sbx() {
           ;;
         log-level)
           _sbx__daemon__log_level && ret=0
+          ;;
+        logs)
+          _sbx__daemon__logs && ret=0
           ;;
         restart)
           _sbx__daemon__restart && ret=0
@@ -829,7 +705,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -858,6 +734,22 @@ function _sbx() {
   _arguments -s -S \
     $global_opts \
     "*: : _sbx__dyn 'target level'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__daemon__logs] )) || _sbx__daemon__logs() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--follow)--follow[Keep printing new lines until interrupted]"
+    "(-n --tail)"{-n+,--tail=}"[Number of recent lines to show (default 100)]:int:"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
 
   return ret
 }
@@ -922,15 +814,15 @@ function _sbx() {
 
   return ret
 }
-(( $+functions[_sbx__diagnose] )) || _sbx__diagnose() {
+(( $+functions[_sbx__df] )) || _sbx__df() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
   local -a opts
   opts=(
-    "(--format)--format=[Output format: table, json, yaml or github-issue]:format:"
+    "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
-    "(--upload)--upload[Upload diagnostics to Docker support]"
+    "(-v --verbose)"{-v,--verbose}"[Show individual images, containers, and volumes, plus the cache summary, in table output. JSON and YAML always...]"
   )
 
   _arguments -s -S \
@@ -939,12 +831,20 @@ function _sbx() {
 
   return ret
 }
-(( $+functions[_sbx__docker_cli_plugin_metadata] )) || _sbx__docker_cli_plugin_metadata() {
+(( $+functions[_sbx__diagnose] )) || _sbx__diagnose() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json, yaml or github-issue]:format:"
+    "(--json)--json[Output in JSON format]"
+    "(--upload)--upload[Save a bundle that includes available local diagnostics, even with --cloud, then ask to upload it to Docker support...]"
+  )
+
   _arguments -s -S \
-    $global_opts && ret=0
+    $global_opts \
+    $opts && ret=0
 
   return ret
 }
@@ -954,7 +854,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -966,6 +866,8 @@ function _sbx() {
         "plan:Show what an environment would change outside the sandbox"
         "rm:Remove a sandbox environment and its scoped resources"
         "run:Create (if needed) and attach to a sandbox environment"
+        "delete:(alias of rm)"
+        "remove:(alias of rm)"
       )
       _describe -t commands "env command" commands && ret=0
       ;;
@@ -980,7 +882,7 @@ function _sbx() {
         plan)
           _sbx__env__plan && ret=0
           ;;
-        rm)
+        delete|remove|rm)
           _sbx__env__rm && ret=0
           ;;
         run)
@@ -998,7 +900,7 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(--clone)--clone[Override workspace.clone in sbxenv.yaml (see 'sbx create --clone')]"
+    "(--clone)--clone[Override workspace.clone in sbxenv.yaml (--clone=true is local only)]"
     "*--env-arg=[(Experimental) Value for an argument the environment file declares, as name=value (can be repeated)]:env-arg:"
     "*--env-args-file=[(Experimental) File of name=value environment arguments, one per line (can be repeated); --env-arg overrides]:env-args-file:"
     "(-f --force)"{-f,--force}"[Apply the environment plan without asking]"
@@ -1007,7 +909,8 @@ function _sbx() {
     "(--name)--name=[Name for the sandbox, overriding 'name:' in sbxenv.yaml and the derived <agent>-<directory> (every 'sbx env' command...]:name:"
     "(--on-timeout)--on-timeout=[What happens when --ttl lapses: 'stop' stops the sandbox in place so it can be started again later, 'restart' keeps...]:on-timeout:"
     "(--skip-host-commands)--skip-host-commands[Skip host lifecycle commands and disable environment MCP commands until a later env run without this flag]"
-    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive; cloud only;...]:duration:"
+    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive), up to your...]:duration:"
+    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM (local macOS Apple Silicon M3+ only)]"
   )
 
   _arguments -s -S \
@@ -1023,15 +926,13 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(-d --detach)"{-d,--detach}"[Detached mode (not supported)]"
-    "(--detach-keys)--detach-keys=[Override the key sequence for detaching a container]:detach-keys:"
     "*"{-e+,--env=}"[Set environment variables]:env:"
     "*--env-arg=[(Experimental) Value for an argument the environment file declares, as name=value (can be repeated)]:env-arg:"
     "*--env-args-file=[(Experimental) File of name=value environment arguments, one per line (can be repeated); --env-arg overrides]:env-args-file:"
     "*--env-file=[Read in a file of environment variables]:env-file:"
     "(-i --interactive)"{-i,--interactive}"[Keep STDIN open even if not attached]"
     "(--name)--name=[Name for the sandbox, overriding 'name:' in sbxenv.yaml and the derived <agent>-<directory> (every 'sbx env' command...]:name:"
-    "(--privileged)--privileged[Give extended privileges to the command]"
+    "(--no-progress)--no-progress[Suppress progress output]"
     "(-t --tty)"{-t,--tty}"[Allocate a pseudo-TTY]"
     "(-u --user)"{-u+,--user=}"[Username or UID (format: <name|uid>\[:<group|gid>\])]:user:"
     "(-w --workdir)"{-w+,--workdir=}"[Working directory inside the container]:workdir:"
@@ -1050,7 +951,7 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(--clone)--clone[Override workspace.clone in sbxenv.yaml (see 'sbx create --clone')]"
+    "(--clone)--clone[Override workspace.clone in sbxenv.yaml (--clone=true is local only)]"
     "*--env-arg=[(Experimental) Value for an argument the environment file declares, as name=value (can be repeated)]:env-arg:"
     "*--env-args-file=[(Experimental) File of name=value environment arguments, one per line (can be repeated); --env-arg overrides]:env-args-file:"
     "*--kit-arg=[(Experimental) Value for an argument a kit declares, as name=value for every kit or kit.name=value for one (can be...]:kit-arg:"
@@ -1074,7 +975,7 @@ function _sbx() {
   opts=(
     "*--env-arg=[(Experimental) Value for an argument the environment file declares, as name=value (can be repeated)]:env-arg:"
     "*--env-args-file=[(Experimental) File of name=value environment arguments, one per line (can be repeated); --env-arg overrides]:env-args-file:"
-    "(-f --force)"{-f,--force}"[Skip confirmation prompts and delete even if in use (e.g. an open SSH connection)]"
+    "(-f --force)"{-f,--force}"[Skip confirmation prompts and delete a running sandbox or one in use (e.g. an open SSH connection)]"
     "(--name)--name=[Name for the sandbox, overriding 'name:' in sbxenv.yaml and the derived <agent>-<directory> (every 'sbx env' command...]:name:"
     "(--prune-bindings)--prune-bindings[Also remove this environment's bindings from the global credentials.yaml]"
     "(--skip-host-commands)--skip-host-commands[Skip host preRemove commands and disable owned host MCP commands; successful environment removal deletes their...]"
@@ -1093,7 +994,7 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(--clone)--clone[Override workspace.clone in sbxenv.yaml (see 'sbx create --clone')]"
+    "(--clone)--clone[Override workspace.clone in sbxenv.yaml (--clone=true is local only)]"
     "(-d --detach)"{-d,--detach}"[Create/start the sandbox without attaching]"
     "*--env-arg=[(Experimental) Value for an argument the environment file declares, as name=value (can be repeated)]:env-arg:"
     "*--env-args-file=[(Experimental) File of name=value environment arguments, one per line (can be repeated); --env-arg overrides]:env-args-file:"
@@ -1103,8 +1004,8 @@ function _sbx() {
     "(--name)--name=[Name for the sandbox, overriding 'name:' in sbxenv.yaml and the derived <agent>-<directory> (every 'sbx env' command...]:name:"
     "(--on-timeout)--on-timeout=[What happens when --ttl lapses: 'stop' stops the sandbox in place so it can be started again later, 'restart' keeps...]:on-timeout:"
     "(--skip-host-commands)--skip-host-commands[Skip host lifecycle commands and disable environment MCP commands until a later env run without this flag]"
-    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive; cloud only;...]:duration:"
-    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM, macOS Apple Silicon M3+ only (feature.sandbox-nested)]"
+    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive), up to your...]:duration:"
+    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM (local macOS Apple Silicon M3+ only)]"
   )
 
   _arguments -s -S \
@@ -1136,12 +1037,10 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(-d --detach)"{-d,--detach}"[Detached mode (not supported)]"
-    "(--detach-keys)--detach-keys=[Override the key sequence for detaching a container]:detach-keys:"
     "*"{-e+,--env=}"[Set environment variables]:env:"
     "*--env-file=[Read in a file of environment variables]:env-file:"
     "(-i --interactive)"{-i,--interactive}"[Keep STDIN open even if not attached]"
-    "(--privileged)--privileged[Give extended privileges to the command]"
+    "(--no-progress)--no-progress[Suppress progress output]"
     "(-t --tty)"{-t,--tty}"[Allocate a pseudo-TTY]"
     "(-u --user)"{-u+,--user=}"[Username or UID (format: <name|uid>\[:<group|gid>\])]:user:"
     "(-w --workdir)"{-w+,--workdir=}"[Working directory inside the container]:workdir:"
@@ -1151,43 +1050,6 @@ function _sbx() {
     $global_opts \
     $opts \
     "*: : _sbx__dyn 'sandbox arg'" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__gui] )) || _sbx__gui() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  _arguments -C -s -S \
-    $global_opts \
-    "1: :->command" \
-    "*:: :->args" && ret=0
-
-  case $state in
-    command)
-      local -a commands
-      commands=(
-        "status:Check if GUI is available"
-      )
-      _describe -t commands "gui command" commands && ret=0
-      ;;
-    args)
-      case $words[1] in
-        status)
-          _sbx__gui__status && ret=0
-          ;;
-      esac
-      ;;
-  esac
-
-  return ret
-}
-(( $+functions[_sbx__gui__status] )) || _sbx__gui__status() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  _arguments -s -S \
-    $global_opts && ret=0
 
   return ret
 }
@@ -1214,14 +1076,14 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
     command)
       local -a commands
       commands=(
-        "add:Add a mixin to a sandbox"
+        "add:Add a mixin to a sandbox (deprecated)"
         "builder:Manage the kit builder sandbox"
         "inspect:Show kit artifact details"
         "pack:Package a directory as a kit artifact"
@@ -1295,7 +1157,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -1305,6 +1167,8 @@ function _sbx() {
         "history:Show kit build history in the builder sandbox"
         "rm:Remove the kit builder sandbox and its build cache"
         "status:Show the kit builder sandbox and build-cache state"
+        "delete:(alias of rm)"
+        "remove:(alias of rm)"
       )
       _describe -t commands "kit builder command" commands && ret=0
       ;;
@@ -1313,7 +1177,7 @@ function _sbx() {
         history)
           _sbx__kit__builder__history && ret=0
           ;;
-        rm)
+        delete|remove|rm)
           _sbx__kit__builder__rm && ret=0
           ;;
         status)
@@ -1331,7 +1195,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -1378,8 +1242,7 @@ function _sbx() {
   typeset -A opt_args
 
   _arguments -s -S \
-    $global_opts \
-    "*: : _sbx__dyn 'args'" && ret=0
+    $global_opts && ret=0
 
   return ret
 }
@@ -1388,8 +1251,7 @@ function _sbx() {
   typeset -A opt_args
 
   _arguments -s -S \
-    $global_opts \
-    "*: : _sbx__dyn 'args'" && ret=0
+    $global_opts && ret=0
 
   return ret
 }
@@ -1398,8 +1260,7 @@ function _sbx() {
   typeset -A opt_args
 
   _arguments -s -S \
-    $global_opts \
-    "*: : _sbx__dyn 'args'" && ret=0
+    $global_opts && ret=0
 
   return ret
 }
@@ -1408,8 +1269,7 @@ function _sbx() {
   typeset -A opt_args
 
   _arguments -s -S \
-    $global_opts \
-    "*: : _sbx__dyn 'args'" && ret=0
+    $global_opts && ret=0
 
   return ret
 }
@@ -1417,15 +1277,8 @@ function _sbx() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
-  local -a opts
-  opts=(
-    "(-y --yes)"{-y,--yes}"[Skip confirmation prompt (buildx --force still controls running build records)]"
-  )
-
   _arguments -s -S \
-    $global_opts \
-    $opts \
-    "*: : _sbx__dyn 'args'" && ret=0
+    $global_opts && ret=0
 
   return ret
 }
@@ -1434,8 +1287,7 @@ function _sbx() {
   typeset -A opt_args
 
   _arguments -s -S \
-    $global_opts \
-    "*: : _sbx__dyn 'args'" && ret=0
+    $global_opts && ret=0
 
   return ret
 }
@@ -1445,7 +1297,7 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(-f --force)"{-f,--force}"[Skip confirmation prompts and delete even if in use]"
+    "(-f --force)"{-f,--force}"[Skip confirmation prompts and delete a running sandbox or one in use]"
   )
 
   _arguments -s -S \
@@ -1474,6 +1326,7 @@ function _sbx() {
     "*--kit-arg=[(Experimental) Value for an argument the kit declares, as name=value for every kit or kit.name=value for one (can be...]:kit-arg:"
     "*--kit-args-file=[(Experimental) File of name=value kit arguments, one per line (can be repeated); --kit-arg overrides]:kit-args-file:"
     "(--offline)--offline[Skip the daemon-backed kit policy check; local directory or ZIP references only]"
+    "(--resolved)--resolved[Merge the kit's extends: parent into the output]"
   )
 
   _arguments -s -S \
@@ -1642,7 +1495,8 @@ function _sbx() {
 
   local -a opts
   opts=(
-    "(-f --force)"{-f,--force}"[Skip confirmation prompt]"
+    "(-y --yes)"{-y,--yes}"[Skip confirmation prompt]"
+    "(-f --force)"{-f,--force}"[(hidden) Skip confirmation prompt]"
   )
 
   _arguments -s -S \
@@ -1674,7 +1528,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -1688,6 +1542,9 @@ function _sbx() {
         "ls:List MCP servers"
         "rm:Remove a registered MCP server"
         "unload:Unload an MCP server from a running sandbox"
+        "delete:(alias of rm)"
+        "list:(alias of ls)"
+        "remove:(alias of rm)"
       )
       _describe -t commands "mcp command" commands && ret=0
       ;;
@@ -1705,10 +1562,10 @@ function _sbx() {
         load)
           _sbx__mcp__load && ret=0
           ;;
-        ls)
+        list|ls)
           _sbx__mcp__ls && ret=0
           ;;
-        rm)
+        delete|remove|rm)
           _sbx__mcp__rm && ret=0
           ;;
         unload)
@@ -1737,6 +1594,7 @@ function _sbx() {
     "(--no-scope)--no-scope[Request no scopes during add-time authorization, so the authorization server applies its own default grant....]"
     "(--oauth-authorization-server)--oauth-authorization-server=[Path or http(s) URL to an RFC 8414 oauth-authorization-server metadata JSON document]:oauth-authorization-server:"
     "(--resource)--resource=[RFC 8707 resource indicator to send during OAuth: an absolute URI (scheme and host, no fragment) naming the server...]:resource:"
+    "(--sandbox-identity-headers)--sandbox-identity-headers[Send X-SBX-Sandbox-ID and X-SBX-Sandbox-Name with the ID and name of the sandbox whose MCP gateway connects. Applies...]"
     "*--scope=[Default OAuth scope to request at consent time (repeatable; a scope the server's advertised metadata does not...]:scope:"
     "(--skip-auth)--skip-auth[Register an OAuth server without starting the hosted OAuth flow]"
     "(--skip-ssrf-check)--skip-ssrf-check[Skip SSRF checks for this add, including OAuth authorization-server metadata and redirects (operator asserts the...]"
@@ -1762,13 +1620,13 @@ function _sbx() {
     "(--json)--json[Output in JSON format]"
     "(--no-scope)--no-scope[Request no scopes at all for this run, so the authorization server applies its own default grant. Suppresses...]"
     "*--scope=[OAuth scope to authorize for this run (repeatable; overrides the recorded default; unrecognized scopes warn but are...]:scope:"
-    "(--verbose)--verbose[Print authorization polling progress]"
+    "(-v --verbose)"{-v,--verbose}"[Print authorization polling progress]"
   )
 
   _arguments -C -s -S \
     $global_opts \
     $opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -1777,13 +1635,15 @@ function _sbx() {
       commands=(
         "rm:Remove MCP server OAuth credentials"
         "status:Show MCP server OAuth status"
+        "delete:(alias of rm)"
+        "remove:(alias of rm)"
       )
       _describe -t commands "mcp auth command" commands && ret=0
       _sbx__dyn "argument" && ret=0
       ;;
     args)
       case $words[1] in
-        rm)
+        delete|remove|rm)
           _sbx__mcp__auth__rm && ret=0
           ;;
         status)
@@ -1843,6 +1703,7 @@ function _sbx() {
   opts=(
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
+    "(--sandbox)--sandbox=[Owning sandbox]:sandbox:"
   )
 
   _arguments -s -S \
@@ -1893,6 +1754,7 @@ function _sbx() {
   opts=(
     "(-f --force)"{-f,--force}"[Skip confirmation prompts]"
     "(--registration-only)--registration-only[Remove only the local registration without starting the daemon; keep credentials and running MCP processes]"
+    "(--sandbox)--sandbox=[Owning sandbox (requires --registration-only)]:sandbox:"
   )
 
   _arguments -s -S \
@@ -1922,8 +1784,15 @@ function _sbx() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
+  local -a opts
+  opts=(
+    "(-f --force)"{-f,--force}"[Skip the confirmation prompt when changing the working directory]"
+    "(-w --workdir)"{-w,--workdir}"[Set the default working directory for future processes to the mount target]"
+  )
+
   _arguments -s -S \
     $global_opts \
+    $opts \
     "*: : _sbx__dyn 'sandbox mount_spec'" && ret=0
 
   return ret
@@ -1935,10 +1804,10 @@ function _sbx() {
   local -a opts
   opts=(
     "(-f --force)"{-f,--force}"[Skip the move confirmation prompt]"
-    "(--name)--name=[Name for the destination sandbox (default: 'moved-' + the source name; a cloud destination always adds a short...]:name:"
+    "(--name)--name=[Name for the destination sandbox (default: 'moved-' + the source name, with a short unique suffix for cloud...]:name:"
     "(--on-timeout)--on-timeout=[What happens to the destination cloud sandbox when its TTL lapses: 'stop' stops it in place so it can be started...]:on-timeout:"
     "(--to)--to=[Destination of the move: 'local' (cloud to local) or 'cloud' (local to cloud)]:to:(local cloud)"
-    "(--ttl)--ttl=[Time-to-live for the destination cloud sandbox (15s to 24h, e.g. 30m, 2h; only with --to cloud; default: server-side)]:duration:"
+    "(--ttl)--ttl=[Time-to-live for the destination cloud sandbox (15s to 24h, e.g. 30m, 2h; units are case-insensitive; only with --to...]:duration:"
   )
 
   _arguments -s -S \
@@ -1954,7 +1823,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -1962,6 +1831,7 @@ function _sbx() {
       local -a commands
       commands=(
         "allow:Add an allow rule for sandboxes"
+        "approval:Review and respond to pending approvals"
         "check:Check whether policy allows an access request"
         "deny:Add a deny rule for sandboxes"
         "init:Initialize the global network policy"
@@ -1972,7 +1842,10 @@ function _sbx() {
         "refresh:Force an immediate policy refresh"
         "reset:Reset policies to defaults"
         "rm:Remove a policy rule"
-        "approval:(hidden) Review and respond to pending approvals"
+        "set-default:(hidden) Initialize the global network policy (deprecated; use sbx policy init)"
+        "delete:(alias of rm)"
+        "list:(alias of ls)"
+        "remove:(alias of rm)"
       )
       _describe -t commands "policy command" commands && ret=0
       ;;
@@ -1999,7 +1872,7 @@ function _sbx() {
         log)
           _sbx__policy__log && ret=0
           ;;
-        ls)
+        list|ls)
           _sbx__policy__ls && ret=0
           ;;
         profile)
@@ -2011,8 +1884,11 @@ function _sbx() {
         reset)
           _sbx__policy__reset && ret=0
           ;;
-        rm)
+        delete|remove|rm)
           _sbx__policy__rm && ret=0
+          ;;
+        set-default)
+          _sbx__policy__set_default && ret=0
           ;;
       esac
       ;;
@@ -2026,7 +1902,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2056,7 +1932,7 @@ function _sbx() {
   opts=(
     "*--method=[Restrict the rule to these HTTP methods (comma-separated); use ANY to match all methods]:method:"
     "(--path)--path=[Restrict the rule to this HTTP path glob (e.g. /repos/**); defaults to /**]:path:"
-    "(--protocol)--protocol=[Network protocol: tcp or udp; repeat or comma-separate for both]:protocol:(tcp udp)"
+    "(--protocol)--protocol=[Network protocol: tcp or udp; repeat or comma-separate for both (default tcp)]:protocol:(tcp udp)"
     "*--query=[Require an HTTP query parameter (name=value pattern); repeatable]:query:"
     "(--sandbox)--sandbox=[Scope the rule to a specific sandbox (default: all sandboxes)]:sandbox:"
     "(-g --global)"{-g,--global}"[(hidden) Apply the rule globally to all sandboxes (deprecated; global is the default)]"
@@ -2069,31 +1945,142 @@ function _sbx() {
 
   return ret
 }
-(( $+functions[_sbx__policy__check] )) || _sbx__policy__check() {
+(( $+functions[_sbx__policy__approval] )) || _sbx__policy__approval() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
     command)
       local -a commands
       commands=(
+        "inspect:Show a pending approval"
+        "ls:List pending approvals"
+        "respond:Respond to a pending approval"
+        "list:(alias of ls)"
+      )
+      _describe -t commands "policy approval command" commands && ret=0
+      ;;
+    args)
+      case $words[1] in
+        inspect)
+          _sbx__policy__approval__inspect && ret=0
+          ;;
+        list|ls)
+          _sbx__policy__approval__ls && ret=0
+          ;;
+        respond)
+          _sbx__policy__approval__respond && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+(( $+functions[_sbx__policy__approval__inspect] )) || _sbx__policy__approval__inspect() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'approval-id'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__policy__approval__ls] )) || _sbx__policy__approval__ls() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+    "(-q --quiet)"{-q,--quiet}"[Only display approval IDs]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__policy__approval__respond] )) || _sbx__policy__approval__respond() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--option)--option=[Option ID offered by the approval]:option:"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'approval-id --option option-id'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__policy__check] )) || _sbx__policy__check() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    "(-)1: :->command" \
+    "*:: :->args" && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        "http:Check HTTP access to a URL"
         "network:Check network access to a host"
       )
       _describe -t commands "policy check command" commands && ret=0
       ;;
     args)
       case $words[1] in
+        http)
+          _sbx__policy__check__http && ret=0
+          ;;
         network)
           _sbx__policy__check__network && ret=0
           ;;
       esac
       ;;
   esac
+
+  return ret
+}
+(( $+functions[_sbx__policy__check__http] )) || _sbx__policy__check__http() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+    "(--method)--method=[HTTP method to evaluate (default \"GET\")]:method:"
+    "(--sandbox)--sandbox=[Evaluate in a specific sandbox policy context]:sandbox:"
+    "(-v --verbose)"{-v,--verbose}"[Show the policy action and resource]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn '--sandbox sandbox --method method url'" && ret=0
 
   return ret
 }
@@ -2107,7 +2094,7 @@ function _sbx() {
     "(--json)--json[Output in JSON format]"
     "(--protocol)--protocol=[Network protocol to evaluate: tcp or udp]:protocol:(tcp udp)"
     "(--sandbox)--sandbox=[Evaluate in a specific sandbox policy context]:sandbox:"
-    "(--verbose)--verbose[Show the exact policy request fields]"
+    "(-v --verbose)"{-v,--verbose}"[Show the policy action and resource]"
   )
 
   _arguments -s -S \
@@ -2123,7 +2110,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2153,7 +2140,7 @@ function _sbx() {
   opts=(
     "*--method=[Restrict the rule to these HTTP methods (comma-separated); use ANY to match all methods]:method:"
     "(--path)--path=[Restrict the rule to this HTTP path glob (e.g. /repos/**); defaults to /**]:path:"
-    "(--protocol)--protocol=[Restrict the rule to one protocol: tcp or udp (default tcp,udp)]:protocol:(tcp udp)"
+    "(--protocol)--protocol=[Network protocol: tcp or udp; repeat or comma-separate for both (default tcp,udp)]:protocol:(tcp udp)"
     "*--query=[Require an HTTP query parameter (name=value pattern); repeatable]:query:"
     "(--sandbox)--sandbox=[Scope the rule to a specific sandbox (default: all sandboxes)]:sandbox:"
     "(-g --global)"{-g,--global}"[(hidden) Apply the rule globally to all sandboxes (deprecated; global is the default)]"
@@ -2207,8 +2194,8 @@ function _sbx() {
   opts=(
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
-    "(--limit)--limit=[Maximum number of log entries to show]:int:"
-    "(--type)--type=[Filter logs by type: \"all\", \"network\", or \"filesystem\" (filesystem logs are not supported yet; default \"all\")...]:type:"
+    "(--limit)--limit=[Maximum number of entries to show in each category (allowed and blocked); 0 shows all]:int:"
+    "(--type)--type=[Filter logs by type: \"all\" or \"network\" (default: \"all\") (default \"all\")]:type:"
   )
 
   _arguments -s -S \
@@ -2250,7 +2237,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2320,7 +2307,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2365,35 +2352,52 @@ function _sbx() {
 
   return ret
 }
-(( $+functions[_sbx__policy__approval] )) || _sbx__policy__approval() {
+(( $+functions[_sbx__policy__set_default] )) || _sbx__policy__set_default() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--sandbox)--sandbox=[Target a single cloud sandbox's policy (cloud only)]:sandbox:"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'allow-all balanced deny-all'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__port] )) || _sbx__port() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
     command)
       local -a commands
       commands=(
-        "inspect:Inspect a pending approval"
-        "ls:List pending approvals"
-        "respond:Respond to a pending approval"
+        "ls:List published ports"
+        "publish:Publish ports"
+        "unpublish:Unpublish ports"
+        "list:(alias of ls)"
       )
-      _describe -t commands "policy approval command" commands && ret=0
+      _describe -t commands "port command" commands && ret=0
       ;;
     args)
       case $words[1] in
-        inspect)
-          _sbx__policy__approval__inspect && ret=0
+        list|ls)
+          _sbx__port__ls && ret=0
           ;;
-        ls)
-          _sbx__policy__approval__ls && ret=0
+        publish)
+          _sbx__port__publish && ret=0
           ;;
-        respond)
-          _sbx__policy__approval__respond && ret=0
+        unpublish)
+          _sbx__port__unpublish && ret=0
           ;;
       esac
       ;;
@@ -2401,17 +2405,7 @@ function _sbx() {
 
   return ret
 }
-(( $+functions[_sbx__policy__approval__inspect] )) || _sbx__policy__approval__inspect() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  _arguments -s -S \
-    $global_opts \
-    "*: : _sbx__dyn 'approval-id'" && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__policy__approval__ls] )) || _sbx__policy__approval__ls() {
+(( $+functions[_sbx__port__ls] )) || _sbx__port__ls() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
@@ -2419,28 +2413,46 @@ function _sbx() {
   opts=(
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
-    "(-q --quiet)"{-q,--quiet}"[Only display approval IDs]"
-  )
-
-  _arguments -s -S \
-    $global_opts \
-    $opts && ret=0
-
-  return ret
-}
-(( $+functions[_sbx__policy__approval__respond] )) || _sbx__policy__approval__respond() {
-  local context curcontext=$curcontext state line ret=1
-  typeset -A opt_args
-
-  local -a opts
-  opts=(
-    "(--option)--option=[Option ID offered by the approval]:option:"
   )
 
   _arguments -s -S \
     $global_opts \
     $opts \
-    "*: : _sbx__dyn 'approval-id --option option-id'" && ret=0
+    "*: : _sbx__dyn 'sandbox'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__port__publish] )) || _sbx__port__publish() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'sandbox spec'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__port__unpublish] )) || _sbx__port__unpublish() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'sandbox spec'" && ret=0
 
   return ret
 }
@@ -2452,8 +2464,8 @@ function _sbx() {
   opts=(
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
-    "*--publish=[Publish a port (can be repeated): \[\[HOST_IP:\]HOST_PORT:\]SANDBOX_PORT\[/PROTOCOL\] (local) or SANDBOX_PORT\[/tcp\] (cloud)]:publish:"
-    "*--unpublish=[Unpublish a port (can be repeated): \[HOST_IP:\]HOST_PORT:SANDBOX_PORT\[/PROTOCOL\] (local) or SANDBOX_PORT\[/tcp\] (cloud)]:unpublish:"
+    "*"{-p+,--publish=}"[Publish a port (can be repeated): \[\[HOST_IP:\]HOST_PORT:\]SANDBOX_PORT\[/PROTOCOL\] (local) or SANDBOX_PORT\[/tcp\] (cloud)]:publish:"
+    "*--unpublish=[Unpublish a port (can be repeated): \[\[HOST_IP:\]HOST_PORT:\]SANDBOX_PORT\[/PROTOCOL\] (local) or SANDBOX_PORT\[/tcp\] (cloud)]:unpublish:"
   )
 
   _arguments -s -S \
@@ -2505,7 +2517,7 @@ function _sbx() {
   local -a opts
   opts=(
     "(--all)--all[Remove all sandboxes]"
-    "(-f --force)"{-f,--force}"[Skip confirmation prompts and delete even if in use (e.g. an open SSH connection)]"
+    "(-f --force)"{-f,--force}"[Skip confirmation prompts and delete a running sandbox or one in use (e.g. an open SSH connection)]"
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
   )
@@ -2537,33 +2549,36 @@ function _sbx() {
     "*--kit-args-file=[(Experimental) File of name=value kit arguments, one per line (can be repeated); --kit-arg overrides]:kit-args-file:"
     "(-m --memory)"{-m+,--memory=}"[Memory limit in binary units (e.g., 512m, 8g). Minimum: 512 MiB. Default: 50% of host memory, clamped to 512 MiB–32...]:memory:"
     "*--mount=[Bind a host directory to a kit host-mount@1 path (can be repeated): HOST:SANDBOX_PATH. Can only be used when...]:mount:"
-    "(--name)--name=[Name for the sandbox (default: <agent>-<workdir>)]:name:"
+    "(--name)--name=[Name for the sandbox (default: <agent>-<workdir>; 2–63 ASCII letters, numbers, hyphens or periods; each...]:name:"
     "(--new)--new[Always create a new cloud sandbox instead of prompting to reuse an existing one (cloud only)]"
+    "(--no-progress)--no-progress[Suppress progress output]"
     "(--on-timeout)--on-timeout=[What happens when --ttl lapses: 'stop' stops the sandbox in place so it can be started again later, 'restart' keeps...]:on-timeout:(delete stop)"
+    "(--page-size)--page-size=[Guest kernel page size: 4k, 16k or 64k. Default: the host page size when that kernel is installed, else 4k. Must be...]:page-size:"
     "(--platform)--platform=[Target platform: linux/amd64 or linux/arm64 (cloud only). With --image-ref, omitting it lets the server resolve the...]:platform:(linux/amd64 linux/arm64)"
     "(--profile)--profile=[Governance profile to assign to the sandbox]:profile:"
     "*"{-p+,--publish=}"[Publish a sandbox port to the host (can be repeated): \[\[HOST_IP:\]HOST_PORT:\]SANDBOX_PORT\[/PROTOCOL\]. Applied when...]:publish:"
-    "(--pull)--pull=[Image pull policy (always|missing|never; default: never for saved local snapshots, missing for v3 kit compositions,...]:pull:(always missing never)"
+    "(--pull)--pull=[Image pull policy when creating a sandbox; ignored when reattaching (always|missing|never; default: never for saved...]:pull:(always missing never)"
     "(--rm)--rm[Remove the sandbox after the agent session exits]"
     "(--skills)--skills=[Shared skills store mode for the agent's skills directory (e.g. ~/.claude/skills): off, readonly (store linked in...]:skills:(off readonly readwrite)"
     "*--static-mcp=[MCP server names that form the sandbox's fixed (static) MCP set. Accepts a comma-separated list (--static-mcp...]:static-mcp:"
     "(-t --template)"{-t+,--template=}"[Container image to use for the sandbox (default: agent-specific image)]:template:"
-    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive; cloud only;...]:duration:"
+    "(--ttl)--ttl=[Cloud sandbox time-to-live before it times out (e.g. 30m, 2h, 1h30m; units are case-insensitive), up to your...]:duration:"
     "*"{-v+,--volume=}"[(Experimental) Attach an existing persistent volume, NAME:MOUNTPATH (cloud only, experimental; repeatable)]:volume:"
+    "(-w --workdir)"{-w+,--workdir=}"[Directory to start the agent session in: absolute, or relative to the sandbox workspace. Applies to this session...]:workdir:"
     "(--branch)--branch=[(hidden) Git branch name (used with --clone)]:branch:"
     "(--no-share-skills)--no-share-skills[(hidden) Disable mounting a persistent shared skills directory (e.g. ~/.claude/skills). Applies only when creating a...]"
     "(--secrets)--secrets=[(hidden) Secrets scope (global|local)]:secrets:(global local)"
-    "(--display)--display[(hidden) Provision a wayland display socket inside the sandbox; container windows render on the host compositor...]"
-    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM, macOS Apple Silicon M3+ only (feature.sandbox-nested)]"
-    "(--4k)--4k[(hidden) Force the 4k-page guest kernel for workloads incompatible with larger memory pages; macOS hosts only...]"
-    "(--gpu)--gpu[(hidden) Pass the host GPU through to the sandbox; Linux x86_64, single NVIDIA GPU (feature.sandbox-gpu)]"
-    "*--usb=[(hidden) Pass a host USB device through to the sandbox, e.g. abcd:1234 or id=1234:ABCD,serial=SERIAL...]:usb:"
+    "(--display)--display[(hidden) Provision a wayland display socket inside the sandbox; container windows render on the host compositor]"
+    "(--nested)--nested[(hidden) Enable nested virtualization in the sandbox VM (macOS Apple Silicon M3+ only)]"
+    "(--4k)--4k[(hidden) Force the 4k-page guest kernel (for workloads incompatible with larger memory pages, e.g. jemalloc); same...]"
+    "(--gpu)--gpu[(hidden) Pass the host GPU through to the sandbox (Linux x86_64 or arm64 with 4k or 64k pages; single NVIDIA GPU;...]"
+    "*--usb=[(hidden) Pass a host USB device through to the sandbox (can be repeated), e.g. abcd:1234 or id=1234:ABCD,serial=SERIAL]:usb:"
     "(--patch-settings)--patch-settings[(hidden) Intercept claude settings API call and patch payload]"
-    "(--model)--model=[(hidden) Local model (GGUF reference or short name, e.g. qwen3.5:0.8b) to serve and route the agent's API calls...]:model:"
-    "(--provider)--provider=[(hidden) Where --model is served from: llmman (default) or an already-running ollama (feature.model)]:provider:(llmman ollama)"
-    "(--overflow-provider)--overflow-provider=[(hidden) Hosted provider that serves requests too large for the local --model (feature.model)]:overflow-provider:"
-    "(--overflow-model)--overflow-model=[(hidden) The --overflow-provider model that serves requests too large for --model (feature.model)]:overflow-model:"
-    "(--variant)--variant=[(hidden) Start --model at this variant: none, thinking, or a reasoning level the model offers (feature.model)]:variant:(none thinking minimal low medium high xhigh max)"
+    "(--model)--model=[(hidden) Local model (GGUF reference or short name, e.g. qwen3.5:0.8b) to serve and route the agent's API calls through]:model:"
+    "(--provider)--provider=[(hidden) Where --model is served from: llmman (default), an already-running ollama, or a provider llmman serve...]:provider:(llmman ollama)"
+    "(--overflow-provider)--overflow-provider=[(hidden) Hosted provider that serves requests too large for the local --model]:overflow-provider:"
+    "(--overflow-model)--overflow-model=[(hidden) The --overflow-provider model that serves requests too large for --model]:overflow-model:"
+    "(--variant)--variant=[(hidden) Start --model at this variant: none, thinking, or a reasoning level the model offers]:variant:(none thinking minimal low medium high xhigh max)"
   )
 
   _arguments -s -S \
@@ -2573,13 +2588,261 @@ function _sbx() {
 
   return ret
 }
+(( $+functions[_sbx__schedule] )) || _sbx__schedule() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    "(-)1: :->command" \
+    "*:: :->args" && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        "create:Create a schedule that runs a kit on a cron cadence"
+        "inspect:Show schedule details"
+        "ls:List schedules"
+        "rm:Remove a schedule"
+        "run:Start a run of a schedule now"
+        "runs:List the runs of a schedule"
+        "update:Update a schedule's settings or what it runs"
+        "delete:(alias of rm)"
+        "get:(alias of inspect)"
+        "list:(alias of ls)"
+        "remove:(alias of rm)"
+      )
+      _describe -t commands "schedule command" commands && ret=0
+      ;;
+    args)
+      case $words[1] in
+        create)
+          _sbx__schedule__create && ret=0
+          ;;
+        get|inspect)
+          _sbx__schedule__inspect && ret=0
+          ;;
+        list|ls)
+          _sbx__schedule__ls && ret=0
+          ;;
+        delete|remove|rm)
+          _sbx__schedule__rm && ret=0
+          ;;
+        run)
+          _sbx__schedule__run && ret=0
+          ;;
+        runs)
+          _sbx__schedule__runs && ret=0
+          ;;
+        update)
+          _sbx__schedule__update && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+(( $+functions[_sbx__schedule__create] )) || _sbx__schedule__create() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "*--allow-network=[Network pattern each run's sandbox may reach (can be repeated); other egress is denied]:allow-network:"
+    "(--command)--command=[Shell command each run executes]:command:"
+    "(--cpus)--cpus=[CPUs for each run's sandbox (default: the kit's)]:int:"
+    "(--cron)--cron=[Five-field cron expression for when runs start, e.g. \"0 9 * * 1-5\"]:cron:"
+    "*--deny-network=[Network pattern to deny within --allow-network (can be repeated)]:deny-network:"
+    "(--description)--description=[Description of the schedule]:description:"
+    "(--enabled)--enabled[Start runs on the cron cadence; --enabled=false pauses the schedule (default true)]"
+    "*"{-e+,--env=}"[Set an environment variable for each run (can be repeated): KEY=VALUE]:env:"
+    "*--env-file=[Read environment variables from a file (can be repeated). --env wins over any file; a later file wins over an...]:env-file:"
+    "(--max-run-duration)--max-run-duration=[Longest a run may take, at least 1h, e.g. 2h30m; units are case-insensitive (default: 1h)]:duration:"
+    "(-m --memory)"{-m+,--memory=}"[Memory for each run's sandbox, e.g. 8g (default: the kit's)]:memory:"
+    "(--name)--name=[Name of the schedule]:name:"
+    "(--platform)--platform=[Platform for each run's sandbox: linux/amd64 or linux/arm64]:platform:"
+    "(--prompt)--prompt=[Prompt each run passes to the kit's agent]:prompt:"
+    "*--static-mcp=[Cloud MCP gateway servers each run's sandbox gets, comma-separated or repeated]:static-mcp:"
+    "(--timezone)--timezone=[IANA time zone the cron expression is evaluated in, e.g. Europe/Berlin]:timezone:"
+    "(-w --workdir)"{-w+,--workdir=}"[Directory the prompt or command runs in]:workdir:"
+    "(--working-dir)--working-dir=[Alias for --workdir]:working-dir:"
+    "*--kit=[(hidden) Additional kit reference (must be a mixin; directory, ZIP, git, or OCI). Can be specified multiple times]:kit:"
+    "*--mount=[(hidden) Bind a host directory to a kit host-mount@1 path (can be repeated): HOST:SANDBOX_PATH]:mount:"
+    "(-t --template)"{-t+,--template=}"[(hidden) Container image to use for the sandbox (default: agent-specific image)]:template:"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'kit'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__schedule__inspect] )) || _sbx__schedule__inspect() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'schedule_id'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__schedule__ls] )) || _sbx__schedule__ls() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+    "(-q --quiet)"{-q,--quiet}"[Only display schedule IDs]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__schedule__rm] )) || _sbx__schedule__rm() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(-f --force)"{-f,--force}"[Skip confirmation prompt]"
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'schedule_id'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__schedule__run] )) || _sbx__schedule__run() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    "*: : _sbx__dyn 'schedule_id'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__schedule__runs] )) || _sbx__schedule__runs() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+    "(--limit)--limit=[Maximum number of runs to show; 0 shows all (default 20)]:int:"
+    "(-q --quiet)"{-q,--quiet}"[Only display run IDs]"
+  )
+
+  _arguments -C -s -S \
+    $global_opts \
+    $opts \
+    "(-)1: :->command" \
+    "*:: :->args" && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        "inspect:Show the details of a schedule run"
+      )
+      _describe -t commands "schedule runs command" commands && ret=0
+      _sbx__dyn "argument" && ret=0
+      ;;
+    args)
+      case $words[1] in
+        inspect)
+          _sbx__schedule__runs__inspect && ret=0
+          ;;
+        *)
+          _sbx__dyn 'schedule_id' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+(( $+functions[_sbx__schedule__runs__inspect] )) || _sbx__schedule__runs__inspect() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'schedule_id run_id'" && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__schedule__update] )) || _sbx__schedule__update() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "*--allow-network=[Network pattern each run's sandbox may reach (can be repeated); other egress is denied]:allow-network:"
+    "(--command)--command=[Shell command each run executes]:command:"
+    "(--cpus)--cpus=[CPUs for each run's sandbox (default: the kit's)]:int:"
+    "(--cron)--cron=[Five-field cron expression for when runs start, e.g. \"0 9 * * 1-5\"]:cron:"
+    "*--deny-network=[Network pattern to deny within --allow-network (can be repeated)]:deny-network:"
+    "(--description)--description=[Description of the schedule]:description:"
+    "(--enabled)--enabled[Start runs on the cron cadence; --enabled=false pauses the schedule (default true)]"
+    "*"{-e+,--env=}"[Set an environment variable for each run (can be repeated): KEY=VALUE]:env:"
+    "*--env-file=[Read environment variables from a file (can be repeated). --env wins over any file; a later file wins over an...]:env-file:"
+    "(--max-run-duration)--max-run-duration=[Longest a run may take, at least 1h, e.g. 2h30m; units are case-insensitive (default: 1h)]:duration:"
+    "(-m --memory)"{-m+,--memory=}"[Memory for each run's sandbox, e.g. 8g (default: the kit's)]:memory:"
+    "(--name)--name=[Name of the schedule]:name:"
+    "(--platform)--platform=[Platform for each run's sandbox: linux/amd64 or linux/arm64]:platform:"
+    "(--prompt)--prompt=[Prompt each run passes to the kit's agent]:prompt:"
+    "*--static-mcp=[Cloud MCP gateway servers each run's sandbox gets, comma-separated or repeated]:static-mcp:"
+    "(--timezone)--timezone=[IANA time zone the cron expression is evaluated in, e.g. Europe/Berlin]:timezone:"
+    "(-w --workdir)"{-w+,--workdir=}"[Directory the prompt or command runs in]:workdir:"
+    "(--working-dir)--working-dir=[Alias for --workdir]:working-dir:"
+    "*--kit=[(hidden) Additional kit reference (must be a mixin; directory, ZIP, git, or OCI). Can be specified multiple times]:kit:"
+    "*--mount=[(hidden) Bind a host directory to a kit host-mount@1 path (can be repeated): HOST:SANDBOX_PATH]:mount:"
+    "(-t --template)"{-t+,--template=}"[(hidden) Container image to use for the sandbox (default: agent-specific image)]:template:"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'schedule_id kit'" && ret=0
+
+  return ret
+}
 (( $+functions[_sbx__secret] )) || _sbx__secret() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2645,15 +2908,15 @@ function _sbx() {
 
   local -a opts
   opts=(
+    "(--env-name)--env-name=[Custom mode: filter by environment variable name]:env-name:"
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(-g --global)"{-g,--global}"[Only list global secrets]"
+    "(--host)--host=[Custom mode: filter by host or IP]:host:"
     "(--json)--json[Output in JSON format]"
+    "(--placeholder)--placeholder=[Custom mode: filter by placeholder]:placeholder:"
     "(-q --quiet)"{-q,--quiet}"[Only display secret names]"
     "(--sandbox)--sandbox=[Only list secrets for one sandbox]:sandbox:"
     "(--service)--service=[Filter by secret service name]:service:"
-    "(--host)--host=[(hidden) Custom mode: filter by host or IP]:host:"
-    "(--env-name)--env-name=[(hidden) Custom mode: filter by environment variable name]:env-name:"
-    "(--placeholder)--placeholder=[(hidden) Custom mode: filter by placeholder]:placeholder:"
   )
 
   _arguments -s -S \
@@ -2671,11 +2934,11 @@ function _sbx() {
     "(--all)--all[Remove every stored secret across all scopes]"
     "(--all-sandboxes)--all-sandboxes[Remove registry credentials injected into every sandbox (requires --registry)]"
     "(-f --force)"{-f,--force}"[Delete without confirmation prompt]"
+    "(--placeholder)--placeholder=[Custom mode: placeholder value]:placeholder:"
     "(--registry)--registry=[Registry hostname to remove pull credentials for]:registry:"
     "(--sandbox)--sandbox=[Scope the removal to one sandbox (default: all scopes when choosing interactively, global with SERVICE)]:sandbox:"
     "(--host)--host=[(hidden) Custom mode: host or IP address]:host:"
     "(--env-name)--env-name=[(hidden) Custom mode: environment variable name]:env-name:"
-    "(--placeholder)--placeholder=[(hidden) Custom mode: placeholder value]:placeholder:"
     "(-g --global)"{-g,--global}"[(hidden) Use global secret scope (deprecated; global is the default)]"
   )
 
@@ -2694,7 +2957,7 @@ function _sbx() {
   opts=(
     "(--all-sandboxes)--all-sandboxes[Inject registry credentials into every sandbox (requires --registry)]"
     "(--command)--command=[Use a command's standard output as the secret value]:command:"
-    "(-f --force)"{-f,--force}"[Overwrite an existing secret when --token is used]"
+    "(-f --force)"{-f,--force}"[Overwrite existing API-key, OAuth, or registry credentials without confirmation]"
     "(--no-verify)--no-verify[Skip checking the --ref or --command source when storing it]"
     "(--oauth)--oauth[Start OAuth flow and store OAuth tokens (openai/global only) With --cloud: openai or anthropic, stored only in the...]"
     "(--password-stdin)--password-stdin[Read registry password or token from stdin (use with --registry)]"
@@ -2726,17 +2989,18 @@ function _sbx() {
     "(--command)--command=[Use a command's standard output as the secret value]:command:"
     "(--env)--env=[Set this env var in the sandbox to the placeholder value]:env:"
     "(--format)--format=[How the value fills the header, with one %s; default \"Bearer %s\" when --header is omitted (with --cloud)]:format:"
-    "(--header)--header=[HTTP header the proxy sets to the secret on requests to --host; default Authorization (with --cloud)]:header:"
+    "*--header=[Request header the proxy puts the secret in; repeatable. Default: the headers of the secret.custom.defaultHeaders...]:header:"
     "*--host=[Host, IP, or wildcard pattern (e.g. *.example.com); repeatable; with --cloud, exact DNS names only]:host:"
     "(--name)--name=[Secret name; default derived from the first --host (with --cloud)]:name:"
     "(--no-verify)--no-verify[Skip checking the --ref or --command source when storing it]"
-    "(--placeholder)--placeholder=[Placeholder value; use {rand} for a random suffix (e.g. sk-{rand})]:placeholder:"
+    "(--placeholder)--placeholder=[Placeholder or {rand} template for local or cloud secrets; omitted locally matches hosts and env or creates a secret]:placeholder:"
     "(--ref)--ref=[Use a 1Password op:// reference or AWS Secrets Manager ARN as the secret source]:ref:"
     "(--refresh)--refresh=[Secret refresh policy: on-demand (default) or after a duration]:refresh:"
     "(--sandbox)--sandbox=[Scope the secret to one sandbox (default: all sandboxes)]:sandbox:"
     "(--show-error)--show-error[Show resolver standard error if the initial check fails (may contain secrets)]"
     "(-t --token)"{-t+,--token=}"[Secret value (less secure: visible in shell history)]:token:"
     "(--value)--value=[Secret value (less secure: visible in shell history)]:value:"
+    "(--value-stdin)--value-stdin[Read the secret value from stdin]"
     "(--backend)--backend=[(hidden) Resolver backend for --ref: auto (default), sdk, or cli]:backend:(auto sdk cli)"
     "(-g --global)"{-g,--global}"[(hidden) Use global secret scope (deprecated; global is the default)]"
   )
@@ -2753,7 +3017,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2850,7 +3114,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2889,7 +3153,7 @@ function _sbx() {
   _arguments -C -s -S \
     $global_opts \
     $opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2897,12 +3161,13 @@ function _sbx() {
       local -a commands
       commands=(
         "remove:Remove SSH config and desktop targets; keep sandboxes"
+        "rm:(alias of remove)"
       )
       _describe -t commands "setup ssh command" commands && ret=0
       ;;
     args)
       case $words[1] in
-        remove)
+        remove|rm)
           _sbx__setup__ssh__remove && ret=0
           ;;
       esac
@@ -2926,7 +3191,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -2936,6 +3201,8 @@ function _sbx() {
         "initialize:Create the SSH key that signs commits from cloud sandboxes"
         "remove:Remove the SSH key that signs commits from cloud sandboxes"
         "rotate:Replace the SSH key that signs commits from cloud sandboxes"
+        "show:Show the SSH key that signs commits from cloud sandboxes"
+        "rm:(alias of remove)"
       )
       _describe -t commands "setup ssh-key command" commands && ret=0
       ;;
@@ -2944,11 +3211,14 @@ function _sbx() {
         initialize)
           _sbx__setup__ssh_key__initialize && ret=0
           ;;
-        remove)
+        remove|rm)
           _sbx__setup__ssh_key__remove && ret=0
           ;;
         rotate)
           _sbx__setup__ssh_key__rotate && ret=0
+          ;;
+        show)
+          _sbx__setup__ssh_key__show && ret=0
           ;;
       esac
       ;;
@@ -2980,6 +3250,7 @@ function _sbx() {
   opts=(
     "(-f --force)"{-f,--force}"[Skip confirmation prompt]"
     "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--if-fingerprint)--if-fingerprint=[Remove only when the current key has this fingerprint; a mismatch is a no-op, not an error]:if-fingerprint:"
     "(--json)--json[Output in JSON format]"
   )
 
@@ -3006,13 +3277,29 @@ function _sbx() {
 
   return ret
 }
+(( $+functions[_sbx__setup__ssh_key__show] )) || _sbx__setup__ssh_key__show() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
 (( $+functions[_sbx__skills] )) || _sbx__skills() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -3025,6 +3312,7 @@ function _sbx() {
         "rm:Remove installed skills"
         "update:Update skills added from repositories"
         "a:(alias of add)"
+        "delete:(alias of rm)"
         "list:(alias of ls)"
         "remove:(alias of rm)"
         "upgrade:(alias of update)"
@@ -3042,7 +3330,7 @@ function _sbx() {
         list|ls)
           _sbx__skills__ls && ret=0
           ;;
-        remove|rm)
+        delete|remove|rm)
           _sbx__skills__rm && ret=0
           ;;
         update|upgrade)
@@ -3079,6 +3367,7 @@ function _sbx() {
   opts=(
     "(--dry-run)--dry-run[Preview which skills would be imported without copying anything]"
     "(-f --force)"{-f,--force}"[Overwrite existing skills without prompting]"
+    "(-v --verbose)"{-v,--verbose}"[Also list the checked directories that do not exist]"
   )
 
   _arguments -s -S \
@@ -3136,7 +3425,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -3247,7 +3536,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -3257,6 +3546,7 @@ function _sbx() {
         "inspect:Show template details"
         "load:Load an image from a tar file into the sandbox runtime"
         "ls:List template images"
+        "prune:Remove unused template images"
         "rm:Remove a template image"
         "save:Save a snapshot of the sandbox as a template"
         "delete:(alias of rm)"
@@ -3275,6 +3565,9 @@ function _sbx() {
           ;;
         list|ls)
           _sbx__template__ls && ret=0
+          ;;
+        prune)
+          _sbx__template__prune && ret=0
           ;;
         delete|remove|rm)
           _sbx__template__rm && ret=0
@@ -3330,9 +3623,32 @@ function _sbx() {
 
   local -a opts
   opts=(
+    "(-a --all)"{-a,--all}"[Include digest-only and untagged images]"
+    "(--digests)--digests[Show image digests]"
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
+    "(--no-trunc)--no-trunc[Show full image IDs]"
     "(-q --quiet)"{-q,--quiet}"[Only display template names]"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+(( $+functions[_sbx__template__prune] )) || _sbx__template__prune() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(-a --all)"{-a,--all}"[Also remove unused tagged images, including saved templates]"
+    "(--dry-run)--dry-run[List the images that would be removed without removing them]"
+    "*--filter=[Filter candidates (supported: until=TIMESTAMP — created before TIMESTAMP)]:filter:"
+    "(-f --force)"{-f,--force}"[Skip confirmation prompts]"
+    "(--format)--format=[Output format: table, json or yaml]:format:"
+    "(--json)--json[Output in JSON format]"
   )
 
   _arguments -s -S \
@@ -3355,7 +3671,7 @@ function _sbx() {
   _arguments -s -S \
     $global_opts \
     $opts \
-    "*: : _sbx__dyn 'tag id name'" && ret=0
+    "*: : _sbx__dyn 'tag digest id'" && ret=0
 
   return ret
 }
@@ -3413,6 +3729,22 @@ function _sbx() {
 
   return ret
 }
+(( $+functions[_sbx__upload_pack] )) || _sbx__upload_pack() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    "(--sandbox-id)--sandbox-id=[(hidden) Refuse a sandbox with a different ID]:sandbox-id:"
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    "*: : _sbx__dyn 'sandbox path'" && ret=0
+
+  return ret
+}
 (( $+functions[_sbx__version] )) || _sbx__version() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
@@ -3435,7 +3767,7 @@ function _sbx() {
 
   _arguments -C -s -S \
     $global_opts \
-    "1: :->command" \
+    "(-)1: :->command" \
     "*:: :->args" && ret=0
 
   case $state in
@@ -3445,7 +3777,7 @@ function _sbx() {
         "create:Create a new persistent volume"
         "inspect:Show volume details"
         "ls:List persistent volumes"
-        "rm:Remove a persistent volume"
+        "rm:Remove persistent volumes"
         "delete:(alias of rm)"
         "get:(alias of inspect)"
         "list:(alias of ls)"
@@ -3516,6 +3848,7 @@ function _sbx() {
     "(--format)--format=[Output format: table, json or yaml]:format:"
     "(--json)--json[Output in JSON format]"
     "(-q --quiet)"{-q,--quiet}"[Only display volume names]"
+    "(--sandbox)--sandbox=[Limit local volumes to a sandbox name]:sandbox:"
   )
 
   _arguments -s -S \
@@ -3538,7 +3871,7 @@ function _sbx() {
   _arguments -s -S \
     $global_opts \
     $opts \
-    "*: : _sbx__dyn 'name'" && ret=0
+    "*: : _sbx__dyn 'name name'" && ret=0
 
   return ret
 }
