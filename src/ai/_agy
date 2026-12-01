@@ -33,11 +33,17 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.5.19 (Google Antigravity CLI)
+# agy 1.5.21 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.5.19 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.5.21 but appear
 # in no `--help` output.
+#
+# 1.5.21 over 1.5.19: one new verb, `agy conversations compact [id...]`, with
+# --dry-run, --undo, --delete-backups and -y/--yes, all documented. --undo
+# needs conversation IDs and cannot be combined with --delete-backups. No
+# other flag or subcommand changed, and the hidden set is the same as in
+# 1.5.19.
 #
 # 1.5.19 over 1.4.3: two new subcommands, `agy acp` (the Agent Client
 # Protocol stdio server, with its own flag set) and `agy conversations
@@ -287,7 +293,7 @@ _agy__top_commands() {
     'agent:list available agents'
     'agents:list available agents (alias for agent)'
     'changelog:show changelog and release notes'
-    'conversations:manage saved conversations (list, clean)'
+    'conversations:manage saved conversations (list, clean, compact)'
     'help:show help for subcommands'
     'install:configure environment paths and shell settings'
     'mcp:manage MCP servers (add, remove, list, enable, disable)'
@@ -346,6 +352,7 @@ _agy__conversations_commands() {
   local -a commands
   commands=(
     'clean:delete old or specific saved conversations'
+    'compact:shrink idle conversations, keeping the originals as backups'
     'help:(hidden) show conversations usage'
     'list:list saved conversations and disk usage'
   )
@@ -734,6 +741,16 @@ _agy__complete_conversations() {
         '--keep-recent=[always keep the N most recently modified conversations]:count: _agy__message "number of conversations"' \
         '--min-size=[match conversations at least this size]:size: _agy__message "size such as 500KB, 50MB, 1GB"' \
         '--older-than=[match conversations older than this duration]:duration: _agy__message "duration such as 24h, 2w, 30d"' \
+        '(-y --yes)'{-y,--yes}'[skip confirmation prompt]' \
+        ${specs[@]} \
+        '*:conversation:_agy__conversations'
+      ;;
+    compact)
+      # Without ids it compacts every idle conversation; --undo needs ids.
+      _arguments -s \
+        '(--undo)--delete-backups[delete pre-compact backups (all, or only the given IDs)]' \
+        '--dry-run[preview matched conversations without modifying disk]' \
+        '(--delete-backups)--undo[restore the given conversations from their pre-compact backups]' \
         '(-y --yes)'{-y,--yes}'[skip confirmation prompt]' \
         ${specs[@]} \
         '*:conversation:_agy__conversations'
