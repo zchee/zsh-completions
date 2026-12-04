@@ -1,0 +1,380 @@
+#compdef deslop-please
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# deslop-please -- an opinionated architectural linter (module-cycle, tangle,
+# field-leak, shallow-module, wide-directory, long-file) for Rust,
+# TypeScript/JavaScript, Go and Python workspaces. It lints the current
+# directory.
+#
+# Upstream: https://github.com/deterministic-machines/deslop-please (tag v0.2.0)
+# Version:  deslop-please 0.2.0 (crates.io; `deslop-please --version`)
+#
+# deslop-please has no CLI framework and no subcommands: src/main.rs holds one
+# FLAGS table, a sole-argument check for help and version, and a hand-written
+# usage() string. This file was derived from that source at the v0.2.0 tag and
+# every item was checked against the installed binary with
+# `deslop-please <word> --json --json`: a registered flag gets as far as the
+# duplicate (" '--json' cannot be given more than once"), anything else stops
+# at "unexpected argument '<word>'", and nothing is ever linted or written.
+#
+# Parser rules the specs encode:
+#   - -h/--help and -V/--version work only as the sole argument; after or
+#     before anything else they are "unexpected argument". They are offered
+#     only on an otherwise empty command line.
+#   - at most one positional, the scope (crate, package or module).
+#   - a value is the next word or follows "=" (--target=x, -F=a, -Fa), and a
+#     next-word value may not start with "-". There is no option stacking and
+#     "--" is rejected, so _arguments runs without -s and -S.
+#   - only --lang and -F/--features repeat; --target repeats only with the
+#     same triple. --allow excludes --update-allow, --json excludes --sarif,
+#     and --update-allow excludes both output formats.
+#
+# Hidden items, accepted by the binary but not printed by `--help`:
+#   help, version      bare-word spellings of -h and -V, sole argument only;
+#                      with other words present, `help` is the scope
+#   --lang rs          alias for rust (src/model.rs, Language::parse)
+#   --lang golang      alias for go
+#   --lang a,b         several languages in one value; names are
+#                      case-insensitive (RUST, GoLang)
+#   -F<features>       glued value, and -F=<features> (split_flag)
+#
+# Feature values are the bare names in the members' [features] tables. The
+# `member/feature` form that src/configuration.rs describes is accepted but
+# enables nothing in 0.2.0 (`--features gated/export` on the gated fixture
+# reports what no flag does; `--features export` adds the export module), so
+# it is not offered.
+#
+# Scope candidates: the binary has no mode that lists its module tree, so the
+# positional offers the package names it builds from the manifests in the
+# current directory: Rust crate names (`[lib].name`, else the package name
+# with - as _) from `cargo metadata --no-deps`, Go module paths from
+# go.work/go.mod, and the package.json names of the root or of its
+# npm/yarn/pnpm workspaces. Module paths (crate::module, pkg/dir, pkg.module)
+# and Python packages come from parsing `mod` declarations and import roots,
+# so they are left to a message.
+#
+# Not completed: the environment the binary reads (RUSTFLAGS and
+# CARGO_ENCODED_RUSTFLAGS for custom --cfg, CARGO_TERM_COLOR, NO_COLOR).
+#
+# -----------------------------------------------------------------------------
+
+_deslop-please__message() {
+  _message "${1:-value}"
+}
+
+# `help` and `version` are only special as the sole argument.
+_deslop-please__bare_words() {
+  local -a bare
+  bare=(
+    'help:(hidden) print the help and exit; only as the sole argument'
+    'version:(hidden) print the version and exit; only as the sole argument'
+  )
+  _describe -t commands 'command' bare
+}
+
+_deslop-please__languages() {
+  _values -s , 'language' \
+    'rust[Rust]' \
+    'rs[(hidden) alias for rust]' \
+    'typescript[TypeScript and JavaScript]' \
+    'ts[alias for typescript]' \
+    'javascript[alias for typescript]' \
+    'js[alias for typescript]' \
+    'go[Go]' \
+    'golang[(hidden) alias for go]' \
+    'python[Python]' \
+    'py[alias for python]'
+}
+
+# The README names the allow list .deslop-please.allow, a dotfile, so the glob
+# carries the D qualifier.
+_deslop-please__allow_files() {
+  _files -g '*.allow(D-.)'
+}
+
+# Installed targets come first. The full list costs `rustc` about 130 ms, so it
+# is kept for the life of the shell, keyed by the rustc on PATH.
+_deslop-please__targets() {
+  local -a installed others
+  if (( $+commands[rustup] )); then
+    installed=( ${(f)"$(_call_program installed-targets rustup target list --installed 2>/dev/null)"} )
+  fi
+  if (( $+commands[rustc] )); then
+    if [[ ${_deslop_please_targets_key-} != $commands[rustc] ]] || (( ! ${#_deslop_please_targets} )); then
+      typeset -ga _deslop_please_targets
+      _deslop_please_targets=( ${(f)"$(_call_program targets rustc --print target-list 2>/dev/null)"} )
+      typeset -g _deslop_please_targets_key=$commands[rustc]
+    fi
+    others=( ${_deslop_please_targets:|installed} )
+  fi
+  if (( ${#installed} + ${#others} )); then
+    _alternative \
+      'installed-targets:installed target triple:compadd -a installed' \
+      'targets:target triple:compadd -a others'
+  else
+    _deslop-please__message 'target triple'
+  fi
+}
+
+# Feature names of every workspace member, each described by the members that
+# declare it.
+_deslop-please__features() {
+  local -a specs
+  if [[ -f Cargo.toml ]] && (( $+commands[cargo] && $+commands[jq] )); then
+    local filter='[.packages[] | .name as $p | .features | keys[] | {f: ., p: $p}]
+      | group_by(.f)[] | "\(.[0].f)[\(map(.p) | join(", "))]"'
+    specs=( ${(f)"$(_call_program features cargo metadata --no-deps --format-version 1 --offline 2\>/dev/null \| jq -r ${(qq)filter} 2>/dev/null)"} )
+  fi
+  if (( ${#specs} )); then
+    _values -s , 'feature' $specs
+  else
+    _deslop-please__message 'features, separated by commas or spaces'
+  fi
+}
+
+# REPLY becomes $1 without one pair of surrounding quotes, as the binary's
+# unquote() strips them from go.work, go.mod and pnpm-workspace.yaml entries.
+_deslop-please__unquote() {
+  REPLY=$1
+  if (( ${#REPLY} >= 2 )) && [[ $REPLY == (\"*\"|\'*\'|\`*\`) ]]; then
+    REPLY=${REPLY[2,-2]}
+  fi
+  return 0
+}
+
+# REPLY becomes the import path the `module` line of $1/go.mod declares.
+_deslop-please__go_module() {
+  setopt localoptions extendedglob
+  local raw line
+  REPLY=
+  [[ -f $1/go.mod ]] || return 1
+  for raw in "${(@f)$(<$1/go.mod)}"; do
+    line=${raw%%//*}
+    line=${${line##[[:space:]]#}%%[[:space:]]#}
+    [[ $line == module[[:space:]\"\`]* ]] || continue
+    _deslop-please__unquote "${${line#module}##[[:space:]]#}"
+    [[ -n $REPLY ]] && return 0
+  done
+  return 1
+}
+
+# Go modules as the binary finds them: the directories go.work lists with
+# `use`, or the root module when that yields none.
+_deslop-please__go_scopes() {
+  setopt localoptions extendedglob
+  local raw line rest dir REPLY
+  local -i block=0
+  local -a dirs mods
+  if [[ -f go.work ]]; then
+    for raw in "${(@f)$(<go.work)}"; do
+      line=${raw%%//*}
+      line=${${line##[[:space:]]#}%%[[:space:]]#}
+      [[ -n $line ]] || continue
+      if (( block )); then
+        if [[ $line == ')' ]]; then
+          block=0
+        else
+          _deslop-please__unquote "$line" && [[ -n $REPLY ]] && dirs+=( "$REPLY" )
+        fi
+        continue
+      fi
+      [[ $line == use[[:space:]\(]* ]] || continue
+      rest=${${line#use}##[[:space:]]#}
+      if [[ $rest == \(* ]]; then
+        rest=${rest#\(}
+        if [[ $rest == *\)* ]]; then
+          rest=${rest%%\)*}
+        else
+          block=1
+        fi
+        rest=${${rest##[[:space:]]#}%%[[:space:]]#}
+      fi
+      if [[ -n $rest ]]; then
+        _deslop-please__unquote "$rest"
+        [[ -n $REPLY ]] && dirs+=( "$REPLY" )
+      fi
+    done
+  fi
+  for dir in $dirs; do
+    _deslop-please__go_module "$dir" && mods+=( "${REPLY//:/\\:}:Go module ($dir)" )
+  done
+  (( ${#mods} )) || { _deslop-please__go_module . && mods+=( "${REPLY//:/\\:}:Go module" ) }
+  scopes+=( $mods )
+}
+
+# Workspace patterns of package.json `workspaces` (an array, or an object's
+# `packages`) and of pnpm-workspace.yaml `packages:`, trimmed as the binary
+# trims them. Fills the caller's includes and excludes.
+_deslop-please__ts_patterns() {
+  setopt localoptions extendedglob
+  local raw line indented item
+  local -i in_packages=0
+  local -a raws
+  local filter='(.workspaces // null)
+    | if type == "array" then .[] elif type == "object" then (.packages // [])[] else empty end
+    | strings'
+  [[ -f package.json ]] &&
+    raws=( ${(f)"$(_call_program ts-workspaces jq -r ${(qq)filter} package.json 2>/dev/null)"} )
+  if [[ -f pnpm-workspace.yaml ]]; then
+    for raw in "${(@f)$(<pnpm-workspace.yaml)}"; do
+      line=${${raw##[[:space:]]#}%%[[:space:]]#}
+      [[ -z $line || $line == \#* ]] && continue
+      [[ $raw == [[:space:]]* ]] && indented=1 || indented=0
+      if (( ! indented )) && [[ $line != -* ]]; then
+        [[ $line == packages:* ]] && in_packages=1 || in_packages=0
+        continue
+      fi
+      (( in_packages )) || continue
+      [[ $line == -[[:space:]]* ]] || continue
+      _deslop-please__unquote "${${line#-}##[[:space:]]#}"
+      raws+=( "$REPLY" )
+    done
+  fi
+  for item in $raws; do
+    item=${${item##[[:space:]]#}%%[[:space:]]#}
+    item=${item%%/#}
+    if [[ $item == \!* ]]; then
+      item=${${item#\!}#./}
+      item=${item%%/#}
+      [[ -n $item ]] && excludes+=( "$item" )
+    else
+      item=${item#./}
+      [[ -n $item ]] && includes+=( "$item" )
+    fi
+  done
+}
+
+# TypeScript/JavaScript packages: every workspace directory with a
+# package.json, named by its `name` or its directory; the root package when
+# there are no workspaces.
+_deslop-please__ts_scopes() {
+  local REPLY dir pattern ex
+  local -a includes excludes found names
+  # Each name is prefixed with "=" so that an empty last one survives the
+  # trailing-newline trim of the command substitution.
+  local namefilter='"=" + ((.name | strings) // "")'
+  (( $+commands[jq] )) || { scopes+=( "${PWD:t}:package (root)" ); return }
+  _deslop-please__ts_patterns
+  for pattern in $includes; do
+    for dir in ${~pattern}(N/); do
+      [[ -f $dir/package.json && $dir != (*/|)node_modules(/*|) ]] || continue
+      for ex in $excludes; do
+        [[ $dir == ${~ex} ]] && continue 2
+      done
+      found+=( $dir )
+    done
+  done
+  found=( ${(u)found} )
+  if (( ${#found} )); then
+    names=( "${(@f)$(_call_program ts-packages jq -r ${(qq)namefilter} ${^found}/package.json 2>/dev/null)}" )
+    (( ${#names} == ${#found} )) || names=()
+    local -i i
+    for (( i = 1; i <= ${#found}; i++ )); do
+      scopes+=( "${${names[i]#=}:-${found[i]:t}}:package (${found[i]})" )
+    done
+  elif [[ -f package.json ]]; then
+    names=( "$(_call_program ts-packages jq -r ${(qq)namefilter} package.json 2>/dev/null)" )
+    scopes+=( "${${names[1]#=}:-${PWD:t}}:package (root)" )
+  fi
+}
+
+# The package-level names the binary would accept as the scope, from the
+# manifests in the current directory.
+_deslop-please__scopes() {
+  local -a scopes
+  if [[ -f Cargo.toml ]] && (( $+commands[cargo] && $+commands[jq] )); then
+    local filter='.packages[]
+      | ([.targets[] | select(.kind | any(. == "lib" or . == "rlib" or . == "dylib"
+          or . == "cdylib" or . == "staticlib" or . == "proc-macro")) | .name][0]
+         // (.name | gsub("-"; "_"))) as $crate
+      | "\($crate):Rust crate (package \(.name))"'
+    scopes+=( ${(f)"$(_call_program crates cargo metadata --no-deps --format-version 1 --offline 2\>/dev/null \| jq -r ${(qq)filter} 2>/dev/null)"} )
+  fi
+  [[ -f go.work || -f go.mod ]] && _deslop-please__go_scopes
+  [[ -f package.json || -f pnpm-workspace.yaml ]] && _deslop-please__ts_scopes
+
+  local ret=1
+  if (( ${#scopes} )); then
+    _describe -t packages 'crate or package' scopes && ret=0
+  fi
+  _message -e modules 'crate, package or module path (crate::module, pkg/dir, pkg.module)'
+  return ret
+}
+
+function _deslop-please() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+  local -a specs
+
+  # The binary accepts -h/-V only as the sole argument.
+  if (( ${#words} == 2 )); then
+    specs+=(
+      '(- *)'{-h,--help}'[print the help and exit]'
+      '(- *)'{-V,--version}'[print the version and exit]'
+    )
+  fi
+
+  specs+=(
+    '(--update-allow)--allow=[suppress listed existing debt; new errors still fail]:allow list: _deslop-please__allow_files'
+    '(--allow --json --sarif)--update-allow=[write current diagnostics to an allow list]:allow list: _deslop-please__allow_files'
+    '*--lang=[read only this language; default reads every language found]:language: _deslop-please__languages'
+    '(--update-allow --sarif)--json[write diagnostics as JSON to stdout]'
+    '(--update-allow --json)--sarif[write diagnostics as SARIF 2.1.0 to stdout]'
+    '--target=[check for the target triple, not the host'\''s]:target triple: _deslop-please__targets'
+    '*'{-F+,--features=}'[space or comma separated list of features to activate]:features: _deslop-please__features'
+    '--all-features[activate all features of every member]'
+    '--no-default-features[do not activate the default feature]'
+    '1: :->scope'
+  )
+
+  _arguments -C : $specs && ret=0
+
+  case $state in
+    (scope)
+      # The binary reads every word that starts with "-" as a flag.
+      [[ $PREFIX == -* ]] && return ret
+      _deslop-please__scopes && ret=0
+      if (( ${#words} == 2 )); then
+        _deslop-please__bare_words && ret=0
+      fi
+      ;;
+  esac
+
+  return ret
+}
+
+_deslop-please "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
