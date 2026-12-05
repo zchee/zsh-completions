@@ -35,36 +35,44 @@
 #
 # https://docs.cloud.google.com/gemini-enterprise-agent-platform/codemender
 #
-# cm (CodeMender, Google DeepMind) version 0.5.0
+# cm (CodeMender, Google DeepMind) version 0.26.0
 #   /opt/local/bin/cm; the CLI is published only as a signed artifact
 #   (artifactregistry cmoc-prod/codemender-cli-production), built from Google's
 #   internal tree, so there is no upstream source repository to read.
 #
-# Derived from `cm <path> --help` over every documented command path, then
-# extended from the binary itself: symbols are stripped, so the command tree
-# was recovered by parsing the Go pclntab (58042 functions) and reading the
-# cobra.Command constructors in google3/gdm/security/cmoc/client/cmd. Every
-# item below was then confirmed against cm 0.5.0 as shipped.
+# Derived from `cm <path> --help` and `cm __complete <path> --` over every
+# command path (subcommand help no longer prints the inherited root flags, so
+# __complete is the visible source for them), then extended from the binary
+# itself: symbols are stripped, so the command tree and every flag registration
+# were recovered by parsing the Go pclntab and reading the cobra/pflag call
+# sites in google3/gdm/security/cmoc/client/cmd and main. Every item below was
+# then confirmed against cm 0.26.0 as shipped.
 #
 # Items marked "(hidden)" are accepted by cm but never listed by `--help`:
 #
-#   * --backend <iapi|taskapi>  root persistent flag, registered in main.main
-#                               and immediately MarkHidden'd; also $CM_BACKEND.
-#   * cm find verify            the pre-rename spelling of `cm verify`, kept
-#                               as a fourth child of `find` (cobra AddCommand
-#                               at NewFindCmdWithOptions+0x3ac). It carries
-#                               DisableFlagParsing, so it swallows every word
-#                               -- `--help` included -- and only ever warns
-#                               that it was renamed, then fails with
-#                               "use 'cm verify <args>' instead". It is
-#                               completed as `cm verify` would be, since those
-#                               are the words it tells you to re-run.
+#   * --backend <iapi|taskapi>  root persistent flag, registered in
+#                               main.addVertexFlags and immediately
+#                               MarkHidden'd; also $CM_BACKEND.
+#   * --no-activation-wait      root persistent flag, MarkHidden'd beside
+#                               --backend: print the activation link and exit
+#                               instead of waiting for activation.
+#   * verify --max-turns <n>    MarkHidden'd in the verify constructor.
+#   * report import --allow-task-description
+#                               MarkHidden'd in the import constructor.
+#   * cm find verify            the pre-rename spelling of `cm verify`, a
+#                               Hidden child of `find` with DisableFlagParsing,
+#                               so it swallows every word -- `--help` included
+#                               -- and only ever warns that it was renamed,
+#                               then fails with "use 'cm verify <args>'
+#                               instead". It is completed as `cm verify` would
+#                               be, since those are the words it tells you to
+#                               re-run.
 #   * completion, help          registered by cobra itself. cm replaces the
 #                               help template with one that renders only its
 #                               own five command groups, so neither ever
 #                               appears in `cm --help`.
-#   * report --format markdown  a sixth accepted value; `--help` documents
-#                               only table, json, sarif, html, md.
+#   * report --format markdown  a seventh accepted value; `--help` documents
+#                               only table, json, sarif, csv, html, md.
 #
 # Deliberately left out, so the next bump does not re-add them as a "missing"
 # find:
@@ -75,9 +83,10 @@
 #                   /--allowed-roots/--preview. Plumbing, not something typed.
 #   * __complete, __completeNoDesc
 #                   cobra's completion RPC. Plumbing for a file like this one.
-#   * --architecture, --memory-block-size (find, fix, verify)
+#   * --architecture (find, fix, verify), --memory-block-size, --parallel,
+#     --threshold (find)
 #                   present in the binary's constructors but registered behind
-#                   a build-time option that is off in 0.5.0: `cm verify
+#                   a build-time option that is off in 0.26.0: `cm verify
 #                   --architecture=3-1` is even shown in verify's own Examples,
 #                   yet the binary answers "unknown flag: --architecture".
 #                   The binary rules, so they are not completed.
@@ -85,11 +94,18 @@
 # cm registers no ValidArgsFunction anywhere, so its own `__complete` endpoint
 # returns bare file completion for every positional and is useless as a value
 # source. Finding and session IDs instead come from cm's local SQLite state via
-# `cm report --format json` and `cm session list` (~0.3-0.5s each, no network,
-# both pass --yes so the once-a-day update check cannot fire). Both are read
-# live rather than cached: findings change as scans run, and neither is slow
-# enough to be worth a stale answer. Both fail silently until `cm init` has
-# created ~/.codemender/config.yaml.
+# `cm report --format json` and `cm session list` (~0.4s each, no network; both
+# pass --yes so the once-a-day update check cannot fire). Both are read live
+# rather than cached: findings change as scans run, and neither is slow enough
+# to be worth a stale answer. Both fail silently until `cm init` has created
+# the config under $CM_HOME (default ~/.codemender).
+#
+# Model ids come from `cm models`, which may ask the CodeMender server for its
+# catalog once cm is configured, so the list is cached for a day under
+# ${XDG_CACHE_HOME:-~/.cache}/zsh-completions/cm-models; set the lifetime in
+# seconds with
+#
+#   zstyle ':completion:*:cm:*' cm-models-ttl 3600
 #
 # -----------------------------------------------------------------------------
 
@@ -99,15 +115,16 @@
 
   lines=( ${(f)"$(_call_program cm-findings ${(q)_cm_prog} report --format json --yes 2>/dev/null)"} )
 
-  # cm marshals []state.Finding with MarshalIndent, so every key sits at a
-  # four-space indent; anchoring there keeps a "Status" inside an Analysis
-  # string from being mistaken for the real field.
+  # cm marshals the findings with MarshalIndent: every key of a finding sits at
+  # a four-space indent and every finding closes with a two-space "}". Anchoring
+  # on both keeps a "status" inside a title or snippet string from being
+  # mistaken for the real field, and does not depend on which keys follow.
   for line in $lines; do
     case $line in
-      ('    "FindingID": '*) id=${${line#*': "'}%'",'} ;;
-      ('    "Title": '*)     title=${${line#*': "'}%'",'} ;;
-      ('    "Severity": '*)  severity=${${line#*': "'}%'",'} ;;
-      ('    "Status": '*)
+      ('    "finding_id": '*) id=${${line#*': "'}%'",'} ;;
+      ('    "title": '*)      title=${${line#*': "'}%'",'} ;;
+      ('    "severity": '*)   severity=${${line#*': "'}%'",'} ;;
+      ('  }'*)
         [[ -n $id ]] && values+=( "${id//:/\\:}:${severity:-?} ${title:-untitled}" )
         id= title= severity=
         ;;
@@ -119,22 +136,26 @@
 }
 
 (( $+functions[_cm__sessions] )) || _cm__sessions() {
-  local -a lines fields values
-  local line seen=0
+  local -a lines fields values seen
+  local line rule=0
 
-  lines=( ${(f)"$(_call_program cm-sessions ${(q)_cm_prog} session list --yes 2>/dev/null)"} )
+  lines=( ${(f)"$(_call_program cm-sessions ${(q)_cm_prog} session list --plain --yes 2>/dev/null)"} )
 
-  # Tab-writer output: a header row, a rule of box-drawing dashes, the rows,
-  # then a blank line and an "N session(s) total" footer. Only field 1 has a
-  # fixed meaning -- TARGET is empty for imported sessions, which shifts every
-  # later column -- so the rest is kept verbatim as the description.
+  # Tab-writer output: a header row, a rule of dashes, the rows, then a blank
+  # line and an "N session(s) total" footer. Only field 1 has a fixed meaning
+  # -- TARGET is empty for imported sessions, which shifts every later column
+  # -- so the rest is kept verbatim as the description. IDs are truncated to
+  # eight characters, which is fine: every consumer takes a prefix.
   for line in $lines; do
-    [[ $line == 'SESSION_ID'* ]] && continue
-    [[ $line == '─'* ]] && { seen=1; continue; }
-    (( seen )) || continue
+    if (( ! rule )); then
+      [[ $line == [-─]##[[:space:]]* ]] && rule=1
+      continue
+    fi
     [[ -z $line || $line == *'session(s) total' ]] && continue
     fields=( ${=line} )
     (( $#fields )) || continue
+    (( ${seen[(Ie)$fields[1]]} )) && continue
+    seen+=( $fields[1] )
     values+=( "${fields[1]//:/\\:}:${(j: :)fields[2,-1]}" )
   done
 
@@ -142,16 +163,102 @@
   _describe -t cm-sessions 'session' values
 }
 
+(( $+functions[_cm__models] )) || _cm__models() {
+  local cache_file ttl line
+  local -a mtime lines models
+
+  zstyle -s ":completion:${curcontext}:" cm-models-ttl ttl || ttl=86400
+  cache_file="${XDG_CACHE_HOME:-${HOME}/.cache}/zsh-completions/cm-models"
+
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  zmodload zsh/datetime 2>/dev/null
+
+  if [[ -s ${cache_file} ]]; then
+    zstat -A mtime +mtime -- ${cache_file} 2>/dev/null
+    if (( ${#mtime} && EPOCHSECONDS - mtime[1] < ttl )); then
+      lines=( ${(f)"$(< ${cache_file})"} )
+    fi
+  fi
+
+  if (( ! ${#lines} )); then
+    # One id per line, with " (default)" or " (allowlist only)" appended.
+    lines=( ${(f)"$(_call_program cm-models ${(q)_cm_prog} models --plain --yes 2>/dev/null </dev/null)"} )
+    lines=( ${(M)lines:#[[:alnum:]][-._[:alnum:]]#(| \(*\))} )
+    if (( ${#lines} )); then
+      mkdir -p -- ${cache_file:h} 2>/dev/null &&
+        print -rl -- ${lines} >| ${cache_file} 2>/dev/null
+    fi
+  fi
+
+  # The catalog compiled into 0.26.0, for when cm cannot answer.
+  (( ${#lines} )) || lines=(
+    gemini-3.1-pro-preview gemini-3.5-flash gemini-3.7-flash
+    'gemini-3.8-flash (default)' gemini-4-argon gemini-4-carbon
+    gemini-4-hydrogen gemini-4-neon 'gemini-3.8-flash-cyber (allowlist only)'
+    'gemini-4-argon-cyber-permissive (allowlist only)'
+    'gemini-4-carbon-cyber-permissive (allowlist only)'
+  )
+
+  for line in $lines; do
+    if [[ $line == *' ('*')' ]]; then
+      models+=( "${line%% *}:${${line#* \(}%\)}" )
+    else
+      models+=( "${line}" )
+    fi
+  done
+
+  _describe -t cm-models 'model' models
+}
+
+(( $+functions[_cm__git_refs] )) || _cm__git_refs() {
+  local -a refs expl
+
+  refs=( HEAD ${(f)"$(_call_program cm-git-refs git for-each-ref "--format='%(refname:short)'" refs/heads refs/remotes refs/tags 2>/dev/null)"} )
+  _wanted cm-git-refs expl 'git ref' compadd -a refs
+}
+
 (( $+functions[_cm__find] )) || _cm__find() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
+  # The hidden `find verify` child is split off before find's own specs, the
+  # same way as `report import`: a rest spec that narrows the words would also
+  # stop options from being offered after the scan path.
+  if (( CURRENT > 2 )) && [[ $words[2] == verify ]]; then
+    (( CURRENT-- ))
+    shift words
+    _cm__verify
+    return
+  fi
+
   _arguments -C -s -S \
     $global_opts \
-    $agent_opts \
+    $model_opt \
+    $exec_limit_opts \
+    '(-y --yes)'{-y,--yes}'[Skip all confirmation prompts (commands and file writes)]' \
     '(-c --context)'{-c,--context}'=[Additional context to guide the scan agent]:text:' \
-    '1: :->target' \
-    '*:: :->args' && ret=0
+    '(--deep --quick --diff)--deep[Exhaustive file-by-file deep scan of all discovered source files (default mode; kept for backwards compatibility)]' \
+    '(--deep --quick --diff)--quick[Run a quick single-session scan instead of the default concurrent per-file deep scan]' \
+    '(--deep --quick --diff)--diff=-[Scan modified files and 1-hop impacted callers from git diff (optional target ref, default HEAD)]::ref: _cm__git_refs' \
+    '(--deep-max-turns)--deep-max-turns=[Maximum exploratory tool turns per file in --deep scan (default 5, or $CMOC_DEEP_MAX_TURNS; 0 = unlimited)]:turns:' \
+    '(--deep-workers)--deep-workers=[Maximum concurrent workers for deep scan (1 to 16, default 8)]:workers:(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)' \
+    '(--diff-job-timeout)--diff-job-timeout=[Per-file session timeout for --diff scan (default 10m; scales automatically for large files)]:duration:' \
+    '(--diff-max-neighbors)--diff-max-neighbors=[Maximum number of 1-hop neighbor files to inspect (0 for modified files only, default 10)]:count:' \
+    '(--diff-workers)--diff-workers=[Number of concurrent workers for --diff scan (1 to 16, default 4)]:workers:(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)' \
+    '(--dry-run --validate)--dry-run[Preview discovered codebase architecture and candidate scan scope without starting a scan session (0 tokens)]' \
+    '(--enable-bash)--enable-bash[Enable run_command in the per-file --deep workers (or set CMOC_FIND_ENABLE_BASH=true)]' \
+    '(--fail-on)--fail-on=[Comma-separated severities that make cm find --diff exit with code 1 in CI (default CRITICAL,HIGH)]:severities:_values -s , severity CRITICAL HIGH MEDIUM LOW' \
+    '(--fail-on-truncation)--fail-on-truncation[Fail with a non-zero exit code if 1-hop impact expansion exceeds the candidate cluster cap]' \
+    '(--format)--format=[Output format (default table)]:format:((
+      table\:"aligned terminal table"
+      json\:"finding array, or an object with incomplete/limit_reason/findings when a budget limit stopped the scan"
+      sarif\:"SARIF 2.1.0"
+      csv\:"CSV; completeness is reported only through exit code 50"))' \
+    '(--include-hidden)--include-hidden[Include hidden directories and files (starting with a dot) during file discovery]' \
+    '(--output)--output=[Write scan report to file instead of stdout]:file:_files' \
+    '(--staged)--staged[When using --diff, scope diff to staged changes only (git diff --cached)]' \
+    '(--dry-run --validate)--validate[Interactively confirm or refine the detected codebase architecture and security context before scanning]' \
+    '1: :->target' && ret=0
 
   case $state in
     target)
@@ -159,17 +266,8 @@
       subcommands=(
         'verify:(hidden) renamed to `cm verify`; this spelling only warns and fails'
       )
-      _describe -t commands 'cm find command' subcommands && ret=1
+      _describe -t commands 'cm find command' subcommands && ret=0
       _files && ret=0
-      ;;
-    args)
-      if [[ $words[1] == verify ]]; then
-        _arguments -C -s -S \
-          $global_opts \
-          $agent_opts \
-          '(-c --context)'{-c,--context}'=[Additional context to guide the scan agent]:text:' \
-          '*: : _cm__findings' && ret=0
-      fi
       ;;
   esac
 
@@ -179,20 +277,28 @@
 (( $+functions[_cm__fix] )) || _cm__fix() {
   _arguments -s -S \
     $global_opts \
-    $agent_opts \
+    $model_opt \
+    $exec_limit_opts \
+    '(-y --yes)'{-y,--yes}'[Skip all confirmation prompts (commands and file writes)]' \
     '(-c --context)'{-c,--context}'=[Additional context to guide the fix agent]:text:' \
     '(--export)--export=[Export patch from a session ID]: : _cm__sessions' \
     '(--no-cache)--no-cache[Bypass cached patches, always run a fresh fix session]' \
+    '(--no-reset)--no-reset[Skip workspace resets before fixing]' \
+    '(--trust-repo-instructions)--trust-repo-instructions[Load repo-root AGENTS.md into fix context for trusted first-party repositories (or set CM_TRUST_REPO_INSTRUCTIONS=true)]' \
     '*: : _cm__findings'
 }
 
 (( $+functions[_cm__verify] )) || _cm__verify() {
   _arguments -s -S \
     $global_opts \
-    $agent_opts \
+    $model_opt \
+    $exec_limit_opts \
+    '(-y --yes)'{-y,--yes}'[Skip all confirmation prompts (commands and file writes)]' \
     '(-c --context)'{-c,--context}'=[Additional context to guide the verification agent]:text:' \
     '(--no-reset)--no-reset[Suppress all workspace resets during verification]' \
-    '(--skip-exploit-verification)--skip-exploit-verification[Skip running exploit script to confirm vulnerability]' \
+    '(--skip-exploit-verification)--skip-exploit-verification[Mark high-confidence findings VERIFIED without re-running the exploit script after verification]' \
+    '(--skip-toolchain-check)--skip-toolchain-check[Skip pre-flight toolchain availability check (or set CM_SKIP_TOOLCHAIN_CHECK=1)]' \
+    '(--max-turns)--max-turns=[(hidden) Maximum exploratory client tool turns per verification session (0 = unlimited)]:turns:' \
     '1: : _cm__findings'
 }
 
@@ -202,29 +308,28 @@
 
   _arguments -C -s -S \
     $global_opts \
-    '1: :->command' \
-    '*:: :->args' && ret=0
+    $yes_opt \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
 
   case $state in
     command)
-      local -a subcommands
-      subcommands=(
-        'cancel:Cancel a running session'
-        'list:List all sessions'
-        'resume:Resume an interrupted session'
-      )
-      _describe -t commands 'cm session command' subcommands && ret=0
+      _describe -t commands 'cm session command' session_cmds && ret=0
       ;;
     args)
       case $words[1] in
         cancel)
-          _arguments -s -S $global_opts '1: : _cm__sessions' && ret=0
+          _arguments -s -S $global_opts $yes_opt '1: : _cm__sessions' && ret=0
           ;;
         list)
-          _arguments -s -S $global_opts && ret=0
+          _arguments -s -S $global_opts $yes_opt && ret=0
           ;;
         resume)
-          _arguments -s -S $global_opts '1: : _cm__sessions' && ret=0
+          _arguments -s -S \
+            $global_opts \
+            $exec_limit_opts \
+            '(-y --yes)'{-y,--yes}'[Skip all confirmation prompts (commands, file writes, and resuming with a backend or location that differs from your current settings)]' \
+            '1: : _cm__sessions' && ret=0
           ;;
       esac
       ;;
@@ -234,21 +339,28 @@
 }
 
 (( $+functions[_cm__report_import] )) || _cm__report_import() {
+  # The import command ignores positional words and prompts interactively
+  # unless the file comes through -f, so no positional is offered.
   _arguments -s -S \
     $global_opts \
-    '(-f --file)'{-f,--file}'=[Path to findings file (JSON/SARIF)]:path:_files -g "*.(json|sarif)(-.)"' \
+    $yes_opt \
+    '(-f --file)'{-f,--file}'=[Path to findings file (JSON/SARIF/CSV)]:path:_files -g "*.(json|sarif|csv)(-.)"' \
+    '(--format)--format=[Output format (default text)]:fmt:((
+      text\:"human-readable summary"
+      json\:"mapping from each input index and source_id to its finding_id"))' \
     '(-p --project-dir)'{-p,--project-dir}'=[Project directory for resolving relative paths]:dir:_files -/' \
-    '*:findings file:_files'
+    '(--allow-task-description)--allow-task-description[(hidden) Allow importing synthetic task_description findings]'
 }
 
 (( $+functions[_cm__report] )) || _cm__report() {
   local context curcontext=$curcontext state line ret=1
   typeset -A opt_args
 
-  # `report -f` is --format, `report import -f` is --file. Both cannot live in
-  # one _arguments call: the outer spec claims the -f first and completes
-  # format values under `report import`, so the subtree is split off here,
-  # before any of report's own options are declared.
+  # `report -f` is --format, `report import -f` is --file, and the two
+  # --format flags take different values. They cannot live in one _arguments
+  # call: the outer spec claims the flag first and completes report's values
+  # under `report import`, so the subtree is split off here, before any of
+  # report's own options are declared.
   if (( CURRENT > 2 )) && [[ $words[2] == import ]]; then
     (( CURRENT-- ))
     shift words
@@ -258,12 +370,14 @@
 
   _arguments -C -s -S \
     $global_opts \
+    $yes_opt \
     '(--artifacts)--artifacts[Show captured agent-generated artifacts]' \
     '(-f --format)'{-f,--format}'=[Output format (default table)]:fmt:((
       table\:"aligned terminal table"
       json\:"raw findings as JSON"
       sarif\:"SARIF 2.1.0"
-      html\:"HTML dashboard under ~/.codemender/reports"
+      csv\:"comma-separated values"
+      html\:"HTML dashboard under the reports directory"
       md\:"Markdown"
       markdown\:"(hidden) undocumented spelling of md"))' \
     '(-o --open)'{-o,--open}'[Open the HTML report in your default browser]' \
@@ -271,21 +385,14 @@
     '(--session)--session=[Filter by session ID (prefix match)]: : _cm__sessions' \
     '(--severity)--severity=[Filter by severity]:level:(CRITICAL HIGH MEDIUM LOW)' \
     '(--sort)--sort=[Sort order (default severity)]:order:(severity time)' \
-    '(--status)--status=[Filter by status]:state:(OPEN FIXED DISMISSED REOPENED)' \
+    '(--status)--status=[Filter by status (OPEN matches every finding that is not FIXED or DISMISSED)]:state:(OPEN VERIFIED EXPLOIT_FAILED FIXED DISMISSED REOPENED)' \
     '1: :->target' \
-    '*:: :->args' && ret=0
+    '*: : _cm__findings' && ret=0
 
   case $state in
     target)
-      local -a subcommands
-      subcommands=(
-        'import:Import findings from a file or enter them interactively'
-      )
-      _describe -t commands 'cm report command' subcommands && ret=1
+      _describe -t commands 'cm report command' report_cmds && ret=0
       _cm__findings && ret=0
-      ;;
-    args)
-      [[ $words[1] == import ]] && { _cm__report_import && ret=0 }
       ;;
   esac
 
@@ -298,31 +405,25 @@
 
   _arguments -C -s -S \
     $global_opts \
-    '1: :->command' \
-    '*:: :->args' && ret=0
+    $yes_opt \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
 
   case $state in
     command)
-      local -a subcommands
-      subcommands=(
-        'diff:Show VCS diff of the current workspace changes'
-        'init:Initialize Git repository for CodeMender'
-        'reset:Reset the codebase to a clean state for vulnerability research'
-        'stage:Stage all changes for commit'
-        'status:Show VCS status of the current workspace'
-      )
-      _describe -t commands 'cm vcs command' subcommands && ret=0
+      _describe -t commands 'cm vcs command' vcs_cmds && ret=0
       ;;
     args)
       case $words[1] in
         reset)
           _arguments -s -S \
             $global_opts \
+            $yes_opt \
             '(--force)--force[Skip confirmation prompt]' \
             '1:path:_files -/' && ret=0
           ;;
         diff|init|stage|status)
-          _arguments -s -S $global_opts '1:path:_files -/' && ret=0
+          _arguments -s -S $global_opts $yes_opt '1:path:_files -/' && ret=0
           ;;
       esac
       ;;
@@ -337,24 +438,48 @@
 
   _arguments -C -s -S \
     $global_opts \
-    '1: :->shell' \
-    '*:: :->args' && ret=0
+    $yes_opt \
+    '(-)1: :->shell' \
+    '(-)*::arg:->args' && ret=0
 
   case $state in
     shell)
-      local -a shells
-      shells=(
-        'bash:Generate the autocompletion script for bash'
-        'fish:Generate the autocompletion script for fish'
-        'powershell:Generate the autocompletion script for powershell'
-        'zsh:Generate the autocompletion script for zsh'
-      )
-      _describe -t commands 'shell' shells && ret=0
+      _describe -t commands 'shell' completion_shells && ret=0
       ;;
     args)
       _arguments -s -S \
         $global_opts \
+        $yes_opt \
         '(--no-descriptions)--no-descriptions[disable completion descriptions]' && ret=0
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cm__help] )) || _cm__help() {
+  local context curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  # `cm help <path...>`: the words after help name a command path.
+  _arguments -C -s -S \
+    $global_opts \
+    $yes_opt \
+    '(-)1: :->topic' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    topic)
+      _describe -t commands 'help topic' cm_commands && ret=0
+      ;;
+    args)
+      (( CURRENT == 2 )) || return ret
+      case $words[1] in
+        session)    _describe -t commands 'session command' session_cmds && ret=0 ;;
+        report)     _describe -t commands 'report command' report_cmds && ret=0 ;;
+        vcs)        _describe -t commands 'vcs command' vcs_cmds && ret=0 ;;
+        completion) _describe -t commands 'shell' completion_shells && ret=0 ;;
+      esac
       ;;
   esac
 
@@ -369,49 +494,94 @@ function _cm() {
   # Root persistent flags; cobra makes these valid at every depth.
   local -a global_opts
   global_opts=(
+    '(--allow-all-commands)--allow-all-commands[Disable command_policy.yaml blocklist enforcement]'
+    '(--allow-all-paths)--allow-all-paths[Disable the allowedRoots workspace path boundary check (combine with --sandbox=false to reach host paths not mounted in exebox)]'
     '(--bypass-warning)--bypass-warning[Bypass the warning prompt]'
     '(--compact)--compact[Compact rolling output (tool steps update in-place)]'
+    '(--force-model)--force-model[Use --model even if CodeMender does not recommend it for this command, without asking]'
     '(- : *)'{-h,--help}'[Show help for the command]'
+    '(--no-model-fallback)--no-model-fallback[Use only the selected model; do not retry safety blocks on fallback models (or set CM_DISABLE_MODEL_FALLBACK=true)]'
+    '(--no-project-config)--no-project-config[Ignore project-scoped .codemender/config.yaml in the target repository (or set CM_IGNORE_PROJECT_CONFIG=true)]'
     '(- : *)--notices[Print third-party open source license notices and exit]'
-    '(--sandbox)--sandbox=-[Enable or disable OS-level sandbox (default true)]::enabled:(true false)'
-    '(--team-id)--team-id=[Customer team identifier for telemetry, e.g. "acme-security" (also $CM_TEAM_ID env or team_id in config.yaml; max 63 chars)]:team-id:'
+    '(--plain)--plain[Disable emojis, Unicode glyphs, and terminal colors (or set CM_PLAIN=true)]'
+    '(--sandbox)--sandbox=-[Run commands inside the OS-level sandbox (exebox) (default true)]::enabled:(true false)'
+    '(--team-id)--team-id=[Customer team identifier for telemetry, e.g. "acme-security" (also $CM_TEAM_ID or team_id in config.yaml; max 63 chars)]:team-id:'
     '(-v --verbose)'{-v,--verbose}'[Enable verbose debug output]'
-    '(-y --yes)'{-y,--yes}'[Auto-approve prompts (also skips the update check)]'
     "(--backend)--backend=[(hidden) Internal\: backend transport to use (also \$CM_BACKEND env)]:transport:((iapi\:'interactions API (StartSession + WaitOperation over SSE)' taskapi\:'Vertex Task API bidirectional streaming'))"
+    '(--no-activation-wait)--no-activation-wait[(hidden) If CodeMender is not activated for your account, print the activation link and exit instead of waiting]'
+  )
+
+  # The root's own --yes. find, fix, verify and `session resume` define a
+  # local --yes with a narrower meaning and declare it themselves.
+  local -a yes_opt
+  yes_opt=(
+    '(-y --yes)'{-y,--yes}'[Auto-approve prompts (also skips the update check)]'
   )
 
   # Shared by the three agent-driven commands (find, fix, verify).
-  local -a agent_opts
-  agent_opts=(
-    '(--model)--model=[LLM model to use]:model:(gemini-3.1-pro-preview gemini-3.5-flash gemini-3.6-flash gemini-3.7-flash)'
-    '(--unrestricted)--unrestricted[Disable filesystem sandbox (allow agent to access any path)]'
+  local -a model_opt
+  model_opt=(
+    '(--model)--model=[LLM model to use (default gemini-3.8-flash)]: : _cm__models'
+  )
+
+  # Registered together on find, fix, verify and `session resume`.
+  local -a exec_limit_opts
+  exec_limit_opts=(
+    '(--duration --timeout)--duration=[Maximum wall-clock execution duration, e.g. 15m, 1h (0 = unlimited; or set CM_DURATION)]:duration:'
+    '(--duration --timeout)--timeout=[Alias for --duration]:duration:'
+  )
+
+  local -a cm_commands session_cmds report_cmds vcs_cmds completion_shells
+  cm_commands=(
+    'find:Discover security vulnerabilities in source code'
+    'fix:Generate and apply a security fix'
+    'verify:Verify a specific finding from a previous scan'
+    'session:Manage sessions (list, resume, cancel)'
+    'report:Query findings and patches'
+    'stats:Summarize local token usage'
+    'support-bundle:Collect logs, configuration, and session data for CodeMender support'
+    'build:Build and verify the project after agent changes'
+    'clean:Clean up the local findings cache, HTML reports, and source backup files'
+    'health:Check CodeMender credentials, configuration, endpoint reachability, and agent authorization'
+    'init:Initialize the CodeMender workspace'
+    'models:List available LLM models'
+    'update:Update the CodeMender CLI to the latest release'
+    'vcs:Version control system operations'
+    'completion:(hidden) Generate the autocompletion script for the specified shell'
+    'help:(hidden) Help about any command'
+  )
+  session_cmds=(
+    'cancel:Cancel a running session'
+    'list:List all sessions'
+    'resume:Resume an interrupted session'
+  )
+  report_cmds=(
+    'import:Import findings from a file or enter them interactively'
+  )
+  vcs_cmds=(
+    'diff:Show VCS diff of the current workspace changes'
+    'init:Initialize Git repository for CodeMender'
+    'reset:Reset the codebase to a clean state for vulnerability research'
+    'stage:Stage all changes for commit'
+    'status:Show VCS status of the current workspace'
+  )
+  completion_shells=(
+    'bash:Generate the autocompletion script for bash'
+    'fish:Generate the autocompletion script for fish'
+    'powershell:Generate the autocompletion script for powershell'
+    'zsh:Generate the autocompletion script for zsh'
   )
 
   _arguments -C -s -S \
     $global_opts \
+    $yes_opt \
     '(- : *)--version[Print the cm version and exit]' \
-    '1: :->command' \
-    '*:: :->args' && ret=0
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
 
   case $state in
     command)
-      local -a commands
-      commands=(
-        'find:Quick scan to discover security vulnerabilities'
-        'fix:Generate and apply a security fix'
-        'verify:Verify a specific finding from a previous scan'
-        'session:Manage sessions (list, resume, cancel)'
-        'report:Query findings and patches'
-        'stats:Summarize local token usage'
-        'build:Build and verify the project after agent changes'
-        'clean:Clean up the local findings cache, HTML reports, and source backup files'
-        'init:Initialize the CodeMender workspace'
-        'update:Update the CodeMender CLI to the latest release'
-        'vcs:Version control system operations'
-        'completion:(hidden) Generate the autocompletion script for the specified shell'
-        'help:(hidden) Help about any command'
-      )
-      _describe -t commands 'cm command' commands && ret=0
+      _describe -t commands 'cm command' cm_commands && ret=0
       ;;
     args)
       case $words[1] in
@@ -436,44 +606,59 @@ function _cm() {
         completion)
           _cm__completion && ret=0
           ;;
+        help)
+          _cm__help && ret=0
+          ;;
         stats)
           _arguments -s -S \
             $global_opts \
-            '(--json)--json[Output statistics as JSON]' \
+            $yes_opt \
+            '(--json --jsonl)--json[Output statistics as JSON]' \
+            '(--json --jsonl)--jsonl[Output statistics as single-line JSON]' \
             '(--session)--session=[Drill down into a specific session ID]: : _cm__sessions' \
-            '(--since)--since=[Include only activity from the last duration (default 168h0m0s)]:duration:(1h 24h 168h 720h)' && ret=0
+            '(--since)--since=[Include only activity from the last duration (default 168h)]:duration:(1h 24h 72h 168h 720h)' && ret=0
+          ;;
+        support-bundle)
+          _arguments -s -S \
+            $global_opts \
+            $yes_opt \
+            '(--include-content)--include-content[Also include debug logs, findings, and patches, which can contain source code]' \
+            '(-o --output)'{-o,--output}'=[Path of the archive to write (default ./cm-support-bundle-<timestamp>.tar.gz)]:archive:_files -g "*.tar.gz(-.)"' \
+            '*--session=[Session ID or prefix to collect (repeatable)]: : _cm__sessions' \
+            '(--since)--since=[Without --session, collect activity from the last duration (default 72h)]:duration:(1h 24h 72h 168h 720h)' \
+            "(--skip-health)--skip-health[Don't run the 'cm health' checks, which contact the CodeMender endpoint]" && ret=0
+          ;;
+        health)
+          _arguments -s -S \
+            $global_opts \
+            $yes_opt \
+            '(--json)--json[Output structured JSON report]' \
+            '(--strict)--strict[Treat health check warnings (such as skipped project-level IAM checks) as exit code 40 failures]' \
+            '(--timeout)--timeout=[Overall timeout for the health check probe (default 30s)]:duration:' && ret=0
           ;;
         build)
           _arguments -s -S \
             $global_opts \
+            $yes_opt \
             '(--force)--force[Skip confirmation prompt]' \
-            '1:path:_files -/' && ret=0
+            '1:project directory:_files -/' && ret=0
           ;;
         init)
           _arguments -s -S \
             $global_opts \
-            '(--verify)--verify[Verify environment setup without modifying anything]' && ret=0
+            $yes_opt \
+            '(--project --verify)--project[Create a project-scoped .codemender/config.yaml in the target directory (default: current directory)]' \
+            '(--project --verify)--verify[Verify environment setup without modifying anything]' \
+            '1:project directory (with --project):_files -/' && ret=0
           ;;
-        clean|update)
-          _arguments -s -S $global_opts && ret=0
+        update)
+          _arguments -s -S \
+            $global_opts \
+            $yes_opt \
+            '(--allow-downgrade)--allow-downgrade[Allow downgrading to an older release or reinstalling a same-version binary]' && ret=0
           ;;
-        help)
-          local -a topics
-          topics=(
-            'build:Build and verify the project after agent changes'
-            'clean:Clean up the local findings cache, HTML reports, and source backup files'
-            'completion:Generate the autocompletion script for the specified shell'
-            'find:Quick scan to discover security vulnerabilities'
-            'fix:Generate and apply a security fix'
-            'init:Initialize the CodeMender workspace'
-            'report:Query findings and patches'
-            'session:Manage sessions (list, resume, cancel)'
-            'stats:Summarize local token usage'
-            'update:Update the CodeMender CLI to the latest release'
-            'vcs:Version control system operations'
-            'verify:Verify a specific finding from a previous scan'
-          )
-          _arguments -C '1: :{_describe -t commands "help topic" topics}' '*:: :->helpargs' && ret=0
+        clean|models)
+          _arguments -s -S $global_opts $yes_opt && ret=0
           ;;
       esac
       ;;
