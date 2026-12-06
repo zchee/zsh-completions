@@ -1,0 +1,1365 @@
+#compdef orx
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://github.com/alphaXiv/OpenResearch
+#
+# orx 0.2.30 (the OpenResearch CLI; macOS app build, linked from
+# /Applications/OpenResearch.app/Contents/MacOS/orx)
+#
+# A clap-derive CLI. The tree lives in src/main.rs plus src/commands/agents.rs
+# and src/commands/compute.rs. The installed 0.2.30 build sits between the
+# public v0.2.30 tag and main (0.2.32): it already has `instructions`,
+# `milestone`, `alphaxiv tools|call`, `remote-host restart` and
+# `up --app-window`, still has `project create`, and has neither `swarm` nor
+# `agent-surface`. Every item below was confirmed against the binary with the
+# oracle `orx --no-telemetry <path> <candidate> --zz-definitely-not-a-flag`,
+# which reports the sentinel when the candidate parsed and the candidate when
+# it did not. orx has no completion generator.
+#
+# Items marked "(hidden)" are accepted but absent from `--help`
+# (`hide = true` unless noted):
+#   root commands   plan-gate, invocation-gate, mcp (and its hidden alias
+#                   mcp-gate), alphaxiv-mcp, antigravity-gate,
+#                   publish-branch REPO_PATH BRANCH OWNER REPO,
+#                   remote-host {ensure,status,attach,stop,restart}
+#   delete          db, a hidden alias for `database`
+#   login           --non-interactive
+#   logs            -f, --follow
+#   exp run         --invocation-context
+#   exp wait        --interval
+#   up              --headless, --remote-host, --app-window
+#   version         --build-id, --build-channel, --dashboard-protocol
+#   update          --background
+#
+# Left out on purpose:
+#   keep KEEPER_DIR, ssh-service [stop]
+#       read from argv[1] before clap runs; process plumbing orx spawns for
+#       itself (a keeper that forks out of the process tree, and the SSH
+#       monitoring service). `ssh-service` cannot be checked without starting
+#       or stopping that service.
+#   --dev-desktop   debug builds only; the release binary rejects it.
+#   check-media     Linux desktop builds only.
+#   help            orx disables clap's help subcommand on every level.
+#
+# Dynamic values, all through `_call_program` with ORX_NO_UPDATE_CHECK=1 and
+# --no-telemetry so a completion never prints the update warning or records
+# an analytics event:
+#   project ids     `orx projects --json` (local store, ~0.1s, read live)
+#   experiment ids  `orx project view --all [PROJECT]`, for the current
+#                   project, or every project when there is none (~25 ms each)
+#   run ids         `orx runs [PROJECT]`, the same way (~0.5s each)
+#   skill names     `orx skill` (bundled, ~20 ms)
+#   org ids         `orx orgs --json` (network, ~0.5s)
+#   GPU ids and     `orx compute --json` (network, ~0.4s)
+#   providers
+#   alphaXiv tools  `orx alphaxiv tools` (network, ~0.7s)
+# The three network sources are cached under
+# ${XDG_CACHE_HOME:-~/.cache}/zsh-completions/orx-<what>; set the lifetime in
+# seconds with
+#
+#   zstyle ':completion:*:orx-*:*' orx-orgs-ttl 86400
+#   zstyle ':completion:*:orx-*:*' orx-catalog-ttl 3600
+#   zstyle ':completion:*:orx-*:*' orx-alphaxiv-tools-ttl 86400
+#
+# `orx agents` row keys are not completed: the command only answers from an
+# OpenResearch chat.
+#
+# -----------------------------------------------------------------------------
+
+(( $+functions[_orx__call] )) || _orx__call() {
+  local tag=$1
+  shift
+  _call_program $tag ORX_NO_UPDATE_CHECK=1 NO_UPDATE_NOTIFIER=1 \
+    ${(q)${_orx_prog:-orx}} --no-telemetry ${(q)@} 2>/dev/null </dev/null
+}
+
+# Usage: _orx__cached NAME DEFAULT_TTL PRODUCER. PRODUCER sets reply; the
+# result is kept for orx-NAME-ttl seconds. Sets reply.
+(( $+functions[_orx__cached] )) || _orx__cached() {
+  local name=$1 ttl cache_file
+  local -a mtime
+  zstyle -s ":completion:${curcontext}:" orx-${name}-ttl ttl || ttl=$2
+  cache_file="${XDG_CACHE_HOME:-${HOME}/.cache}/zsh-completions/orx-${name}"
+
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  zmodload zsh/datetime 2>/dev/null
+
+  reply=()
+  if [[ -s ${cache_file} ]]; then
+    zstat -A mtime +mtime -- ${cache_file} 2>/dev/null
+    if (( ${#mtime} && EPOCHSECONDS - mtime[1] < ttl )); then
+      reply=( ${(f)"$(< ${cache_file})"} )
+      return 0
+    fi
+  fi
+
+  $3
+  if (( ${#reply} )); then
+    mkdir -p -- ${cache_file:h} 2>/dev/null &&
+      print -rl -- ${reply} >| ${cache_file} 2>/dev/null
+  fi
+  return 0
+}
+
+# Prints "id:name" for each object of a pretty-printed JSON array whose "id"
+# key comes before its "name" key, as `orx projects --json` and
+# `orx orgs --json` emit them.
+(( $+functions[_orx__json_id_names] )) || _orx__json_id_names() {
+  local line id name
+  for line in ${(f)1}; do
+    if [[ ${line} == [[:space:]]#'"id": "'* ]]; then
+      id=${${line#*\"id\": \"}%%\"*}
+    elif [[ -n ${id} && ${line} == [[:space:]]#'"name": "'* ]]; then
+      name=${${line#*\"name\": \"}%\"*}
+      print -r -- "${id//:/\\:}:${name}"
+      id=
+    fi
+  done
+}
+
+(( $+functions[_orx__project_ids] )) || _orx__project_ids() {
+  local -a ids
+  ids=( ${(f)"$(_orx__json_id_names "$(_orx__call orx-projects projects --json)")"} )
+  reply=( ${ids%%:*} )
+}
+
+(( $+functions[_orx__projects] )) || _orx__projects() {
+  local -a projects
+  projects=( ${(f)"$(_orx__json_id_names "$(_orx__call orx-projects projects --json)")"} )
+  (( ${#projects} )) || { _message 'project id (orx projects)'; return 1 }
+  _describe -t orx-projects 'project' projects
+}
+
+# Experiment ids of the chat's or the current folder's project, or of every
+# project when orx resolves none.
+(( $+functions[_orx__experiments] )) || _orx__experiments() {
+  local out line id rest p
+  local -a experiments
+  local -i in=0
+
+  out=$(_orx__call orx-experiments project view --all)
+  if [[ ${out} != *$'\n'Experiments* ]]; then
+    local -a reply
+    _orx__project_ids
+    out=
+    for p in ${reply}; do
+      out+=$(_orx__call orx-experiments project view --all ${p})$'\n'
+    done
+  fi
+
+  for line in ${(f)out}; do
+    if [[ ${line} == Experiments ]]; then
+      in=1
+    elif [[ ${line} != [[:space:]]* ]]; then
+      in=0
+    elif (( in )) && [[ ${line} == '  '[^[:space:]]* && ${line} != '  (none)' ]]; then
+      id=${${line##[[:space:]]#}%% *}
+      rest=${${line#*${id}}##[[:space:]]#}
+      experiments+=( "${id//:/\\:}:${${rest% \(*\)}%%[[:space:]]#}" )
+    fi
+  done
+
+  (( ${#experiments} )) || { _message 'experiment id (orx project view)'; return 1 }
+  _describe -t orx-experiments 'experiment' experiments
+}
+
+# Run ids of the chat's or the current folder's project, or of every project
+# when orx resolves none.
+(( $+functions[_orx__runs] )) || _orx__runs() {
+  local out line id p
+  local -a runs fields
+  local -A seen
+  local -i in=0
+
+  out=$(_orx__call orx-runs runs)
+  if [[ ${out} != *$'\n'─* ]]; then
+    local -a reply
+    _orx__project_ids
+    out=
+    for p in ${reply}; do
+      out+=$(_orx__call orx-runs runs ${p})$'\n'
+    done
+  fi
+
+  for line in ${(f)out}; do
+    if [[ ${line} == ─* ]]; then
+      in=1
+    elif [[ -z ${line//[[:space:]]/} || ${line} == ID[[:space:]]##STATUS* ]]; then
+      in=0
+    elif (( in )) && [[ ${line} == [^[:space:]]* ]]; then
+      fields=( ${=line} )
+      id=${fields[1]}
+      [[ ${fields[2]} == stages: || -n ${seen[${id}]} ]] && continue
+      seen[${id}]=1
+      runs+=( "${id//:/\\:}:${(j: :)fields[2,-1]}" )
+    fi
+  done
+
+  (( ${#runs} )) || { _message 'run id (orx runs)'; return 1 }
+  _describe -t orx-runs 'run' runs
+}
+
+(( $+functions[_orx__skills] )) || _orx__skills() {
+  local line name
+  local -a skills
+  local -i in=0
+
+  for line in ${(f)"$(_orx__call orx-skills skill)"}; do
+    if [[ ${line} == 'Bundled modules'* ]]; then
+      in=1
+    elif (( in )) && [[ ${line} == [[:space:]]##[^[:space:]]* ]]; then
+      name=${${line##[[:space:]]#}%% *}
+      skills+=( "${name//:/\\:}:${${line#*${name}}##[[:space:]]#}" )
+    elif (( in )); then
+      in=0
+    fi
+  done
+
+  (( ${#skills} )) || skills=(
+    orx-agent-delegation orx-compute orx-create orx-customize
+    orx-experiment-runs orx-experiment-tree orx-feedback orx-figures orx-git
+    orx-lit-review orx-paper orx-project-admin orx-python-env orx-reports
+    orx-results
+  )
+  _describe -t orx-skills 'skill' skills
+}
+
+(( $+functions[_orx__produce_orgs] )) || _orx__produce_orgs() {
+  reply=( ${(f)"$(_orx__json_id_names "$(_orx__call orx-orgs orgs --json)")"} )
+}
+
+(( $+functions[_orx__orgs] )) || _orx__orgs() {
+  local -a reply orgs
+  _orx__cached orgs 86400 _orx__produce_orgs
+  orgs=( ${reply} )
+  (( ${#orgs} )) || { _message 'organization id (orx orgs; needs orx login)'; return 1 }
+  _describe -t orx-orgs 'organization' orgs
+}
+
+# GPU ids and providers from the offer catalog, one "gpu:ID" or
+# "provider:NAME" line each.
+(( $+functions[_orx__produce_catalog] )) || _orx__produce_catalog() {
+  local -a found
+  found=( ${(f)"$(_orx__call orx-catalog compute --json | grep -oE '"(gpu|provider)":"[^"]*"')"} )
+  found=( ${(u)${${found//\"/}}} )
+  reply=( ${(M)found:#(gpu|provider):?*} )
+}
+
+(( $+functions[_orx__catalog] )) || _orx__catalog() {
+  local kind=$1 label=$2
+  local -a reply values
+  _orx__cached catalog 3600 _orx__produce_catalog
+  values=( ${${(M)reply:#${kind}:*}#${kind}:} )
+  (( ${#values} )) || { _message "${label}"; return 1 }
+  _describe -t orx-${kind}s ${label} values
+}
+
+(( $+functions[_orx__gpus] )) || _orx__gpus() {
+  _orx__catalog gpu 'GPU id'
+}
+
+(( $+functions[_orx__providers] )) || _orx__providers() {
+  _orx__catalog provider 'provider'
+}
+
+# `orx alphaxiv tools` prints "name(args): description" per tool.
+(( $+functions[_orx__produce_alphaxiv_tools] )) || _orx__produce_alphaxiv_tools() {
+  local line name args
+  reply=()
+  for line in ${(f)"$(_orx__call orx-alphaxiv-tools alphaxiv tools)"}; do
+    [[ ${line} == [[:alnum:]_]##\(*\):* ]] || continue
+    name=${line%%\(*}
+    args=${${line#*\(}%%\):*}
+    reply+=( "${name}:${args:+(${args}) }${line#*\): }" )
+  done
+}
+
+(( $+functions[_orx__alphaxiv_tools] )) || _orx__alphaxiv_tools() {
+  local -a reply tools
+  _orx__cached alphaxiv-tools 86400 _orx__produce_alphaxiv_tools
+  tools=( ${reply} )
+  (( ${#tools} )) || { _message 'alphaXiv tool (orx alphaxiv tools; needs orx login)'; return 1 }
+  _describe -t orx-alphaxiv-tools 'alphaXiv tool' tools
+}
+
+(( $+functions[_orx__backends] )) || _orx__backends() {
+  local -a backends
+  backends=(
+    'local:a detached process on this machine'
+    'ssh:a detached process on one of your own boxes'
+    'slurm:a batch job on your Slurm cluster'
+    'ray:a job on your Ray cluster, through the Ray Jobs API'
+    'hf:Hugging Face Jobs, billed to your HF account'
+    'modal:a Modal Sandbox on your own Modal account'
+    'tinker:a local controller using remote Tinker model compute'
+    'k8s:a Job on your own Kubernetes cluster'
+    'vercel:a CPU-only Vercel Sandbox microVM'
+    'openresearch:an ephemeral OpenResearch GPU/CPU box billed to your org'
+  )
+  _describe -t orx-backends 'backend' backends
+}
+
+(( $+functions[_orx__subcommands] )) || _orx__subcommands() {
+  local label=$1
+  shift
+  local -a subcommands
+  subcommands=( "$@" )
+  _describe -t commands "orx ${label} command" subcommands
+}
+
+(( $+functions[_orx__commands] )) || _orx__commands() {
+  local -a commands
+  commands=(
+    'login:Log in via the browser and store a token'
+    'logout:Remove the stored token'
+    'alphaxiv:Read your alphaXiv library'
+    'projects:List projects registered in the local orx store'
+    'orgs:List organizations available for OpenResearch compute'
+    'project:Operate on one local project'
+    "runs:List a project's runs"
+    "logs:Show a run's compact log summary"
+    "tensorboard:Print the command that opens a run's TensorBoard logs"
+    'metrics:Summarize the metrics runs logged to Trackio'
+    'create-experiment:Add an experiment node to a local orx up project'
+    'compute:Configure compute backends, test connections, and browse offers'
+    'instance:Spin up standalone compute in an organization'
+    "ssh-key:Register this computer's SSH key with the boxes you provision"
+    'exp:Operate on one local experiment node'
+    'agents:List, name and add the agents and model providers OpenResearch offers'
+    'skill:Print CLI usage for agents, or fetch a skill doc'
+    'skills:Add reusable skills to the local OpenResearch library'
+    'templates:Add reusable LaTeX templates to the local OpenResearch library'
+    'instructions:Print the instructions every OpenResearch agent follows, or propose new ones'
+    'install-skills:Install the OpenResearch skill into local coding agents'
+    'discover:Call one paper-retrieval primitive'
+    'paper:Fetch a paper report, full text or metadata'
+    'version:Show the CLI version'
+    'update:Update orx to the latest release'
+    "install-cli:Link the macOS app's orx onto your PATH"
+    'delete:Permanently delete the local database, CLI executable, or both'
+    'serve:Loopback HTTP/SSE daemon over the local run store'
+    'up:Start the local autoresearch dashboard on 127.0.0.1'
+    'telemetry:Turn anonymous usage analytics on or off, or show status'
+    'feedback:Report a bug, feature request, or frustration to the maintainers'
+    'milestone:Tell the status report that a result changed the plan'
+    'plan-gate:(hidden) Claude plan-mode PreToolUse hook body; reads the hook payload on stdin'
+    'invocation-gate:(hidden) retired hook body kept for older Claude settings files'
+    "mcp:(hidden) orx's stdio MCP server, spawned by every agent harness"
+    'mcp-gate:(hidden alias for mcp) the old name of the stdio MCP server'
+    'alphaxiv-mcp:(hidden) the alphaXiv stdio MCP server'
+    'antigravity-gate:(hidden) the Antigravity MCP gate'
+    'publish-branch:(hidden) detached worker for optional local-project publication'
+    'remote-host:(hidden) manage a persistent SSH remote host'
+  )
+  _describe -t commands 'orx command' commands
+}
+
+function _orx() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+  local _orx_prog=${words[1]}
+  local -a _orx_common _orx_json _orx_catalog _orx_discover _orx_check
+
+  _orx_common=(
+    '--no-telemetry[Disable anonymous usage analytics for this run]'
+    '(- *)'{-h,--help}'[Print help]'
+  )
+  # --json is global below `compute` and `agents`.
+  _orx_json=( '--json[Machine-readable output]' )
+  _orx_catalog=(
+    '(--gpu --count --provider)--cpu[List CPU-only instance offers instead of the GPU catalog]'
+    '(--cpu)--gpu=[Filter to one GPU id (GPU mode only)]:GPU id: _orx__gpus'
+    '(--cpu)--count=[Filter to a GPU count per instance (GPU mode only)]:count: '
+    '(--cpu)--provider=[Filter to one provider (GPU mode only)]:provider: _orx__providers'
+  )
+  _orx_discover=(
+    '--published-after=[Include papers first published on or after this date]:date (YYYY-MM-DD): '
+    '--published-before=[Include papers first published on or before this date]:date (YYYY-MM-DD): '
+    '--prioritize=[Ranking policy after topical relevance]:policy [default]:(historical default recency popular)'
+    '--limit=[Maximum results to emit (1-200, default 15)]:limit: '
+    '1:query: '
+  )
+  _orx_check=(
+    '1:backend: _orx__backends'
+    '--host=[SSH host alias]:host:_ssh_hosts'
+    '(--no-container)--container=[Existing running Docker container on the SSH host]:container: '
+    '(--container)--no-container[Run directly on the SSH host]'
+    '--address=[Ray cluster address]:address:_urls'
+  )
+
+  _arguments -C \
+    ${_orx_common} \
+    '(- *)'{-V,--version}'[Print version]' \
+    '(-)1: :->command' \
+    '(-)*:: :->args' && ret=0
+
+  case ${state} in
+    command)
+      _orx__commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-${words[1]}:"
+      case ${words[1]} in
+        login)
+          _arguments \
+            ${_orx_common} \
+            '--api-url=[Override the API base URL (or set OPENRESEARCH_API_URL)]:url:_urls' \
+            "--non-interactive[(hidden) The app's sign-in: skip the agent-skills offer]" \
+            '--alphaxiv[Connect alphaXiv to an existing OpenResearch sign-in]' \
+            "--device[Approve the sign-in with a code on any device, instead of this computer's browser]" \
+            && ret=0
+          ;;
+        logout|plan-gate|invocation-gate|mcp|mcp-gate|alphaxiv-mcp|antigravity-gate)
+          _arguments ${_orx_common} && ret=0
+          ;;
+        alphaxiv)
+          _orx__alphaxiv && ret=0
+          ;;
+        projects)
+          _arguments ${_orx_common} '--json[Emit local project records as JSON]' && ret=0
+          ;;
+        orgs)
+          _arguments ${_orx_common} '--json[Emit organization records as JSON]' && ret=0
+          ;;
+        project)
+          _orx__project && ret=0
+          ;;
+        runs)
+          _arguments \
+            ${_orx_common} \
+            '--experiment=[Filter to one experiment]:experiment: _orx__experiments' \
+            '1:: : _orx__projects' \
+            && ret=0
+          ;;
+        logs)
+          _arguments \
+            ${_orx_common} \
+            '(-f --follow)'{-f,--follow}'[(hidden) Follow the log]' \
+            '1:run: _orx__runs' \
+            && ret=0
+          ;;
+        tensorboard)
+          _arguments ${_orx_common} '1:run: _orx__runs' && ret=0
+          ;;
+        metrics)
+          _arguments \
+            ${_orx_common} \
+            '*--metric=[Only metrics whose name contains this text (case-insensitive)]:text: ' \
+            '--points=[Sampled points per metric, first and last included]:points [20]: ' \
+            '--json[Print JSON instead of the text summary]' \
+            '*:run: _orx__runs' \
+            && ret=0
+          ;;
+        create-experiment)
+          _arguments \
+            ${_orx_common} \
+            '--title=[Experiment title (required)]:title: ' \
+            '--description=[Experiment description]:description: ' \
+            '(--baseline)--parent=[Parent experiment id; creates a child]:experiment: _orx__experiments' \
+            '(--parent)--baseline[Create a new baseline (root) even when the project already has one]' \
+            '--run-command=[Run command for the node]:command: ' \
+            '1:: : _orx__projects' \
+            && ret=0
+          ;;
+        compute)
+          _orx__compute && ret=0
+          ;;
+        instance)
+          _orx__instance && ret=0
+          ;;
+        ssh-key)
+          _orx__ssh_key && ret=0
+          ;;
+        exp)
+          _orx__exp && ret=0
+          ;;
+        agents)
+          _orx__agents && ret=0
+          ;;
+        skill)
+          _arguments ${_orx_common} '1:: : _orx__skills' && ret=0
+          ;;
+        skills|templates)
+          _orx__library && ret=0
+          ;;
+        instructions)
+          _orx__instructions && ret=0
+          ;;
+        install-skills)
+          _arguments \
+            ${_orx_common} \
+            '--agent=[Which agent(s) to install into]:agent:(claude codex opencode cursor antigravity all)' \
+            '--full[Also install the full set of modular orx skills, not just the thin shim]' \
+            && ret=0
+          ;;
+        discover)
+          _orx__discover && ret=0
+          ;;
+        paper)
+          _arguments \
+            ${_orx_common} \
+            '--source=[Force the source instead of auto-detecting it from the id]:source:((
+              alphaxiv\:"arXiv corpus (CS, math, physics, stats), the default"
+              openalex\:"general scholarly graph across all disciplines"
+              biorxiv\:"bioRxiv biology preprints"
+              pubmed\:"PubMed biomedical literature"))' \
+            '--full[Fetch the full extracted paper text instead of the report (alphaXiv only)]' \
+            '1:paper id (arXiv id or URL, DOI, OpenAlex W id, PMID): ' \
+            && ret=0
+          ;;
+        version)
+          _arguments \
+            ${_orx_common} \
+            '(--build-id --build-channel --dashboard-protocol)--check[Also check the latest released version on GitHub]' \
+            '(--build-id --build-channel --dashboard-protocol)--json[Emit a JSON object instead of text (implies --check)]' \
+            '(--check --json --build-channel --dashboard-protocol)--build-id[(hidden) Print the desktop build identity]' \
+            '(--check --json --build-id --dashboard-protocol)--build-channel[(hidden) Print the embedded telemetry build channel]' \
+            '(--check --json --build-id --build-channel)--dashboard-protocol[(hidden) Print the dashboard protocol understood by this binary]' \
+            && ret=0
+          ;;
+        update)
+          _arguments \
+            ${_orx_common} \
+            '--dry-run[Report whether an update is available without installing anything]' \
+            "--force[Update even when the binary doesn't match the install receipt]" \
+            '--background[(hidden) Run as the silent detached auto-updater]' \
+            && ret=0
+          ;;
+        install-cli)
+          _arguments ${_orx_common} '--force[Replace an existing orx on your PATH]' && ret=0
+          ;;
+        delete)
+          _orx__delete && ret=0
+          ;;
+        serve)
+          _arguments \
+            ${_orx_common} \
+            '--port=[Port to bind on 127.0.0.1]:port [4790]: ' \
+            && ret=0
+          ;;
+        up)
+          _arguments \
+            ${_orx_common} \
+            '--port=[Port to listen on; with --remote, the local presentation port]:port [4791]: ' \
+            '(--remote --remote-host)--host=[Address to listen on]:address:((127.0.0.1\:"this machine only (the default)" 0.0.0.0\:"also devices on your private network"))' \
+            '(--host)--remote=[Run orx up on a remote box over SSH and forward it here]:SSH host:_ssh_hosts' \
+            "--no-browser[Don't open the dashboard in the browser on startup]" \
+            "--no-agent[Don't spawn the opencode agent on startup]" \
+            '--model=[opencode model override]:model (provider/model): ' \
+            '--headless[(hidden) Keep the engine running without opening a window]' \
+            '(--host)--remote-host[(hidden) Internal persistent dashboard/agent-host mode]' \
+            '(--remote --remote-host --headless)--app-window[(hidden) Serve the desktop window that started this]' \
+            && ret=0
+          ;;
+        telemetry)
+          _orx__telemetry && ret=0
+          ;;
+        feedback)
+          _arguments \
+            ${_orx_common} \
+            '--kind=[Kind of feedback]:kind:(bug feature_request frustration)' \
+            '--summary=[One line, at most 200 characters]:summary: ' \
+            '--details=[Details, at most 4000 characters; omit sensitive information]:details: ' \
+            "--quote=[The user's own words, stripped of sensitive details]:quote: " \
+            && ret=0
+          ;;
+        milestone)
+          _arguments ${_orx_common} '1:note (at most 500 characters): ' && ret=0
+          ;;
+        publish-branch)
+          _arguments \
+            ${_orx_common} \
+            '1:repository path:_directories' \
+            '2:branch: ' \
+            '3:owner: ' \
+            '4:repository: ' \
+            && ret=0
+          ;;
+        remote-host)
+          _orx__remote_host && ret=0
+          ;;
+        *)
+          _default && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_orx__alphaxiv] )) || _orx__alphaxiv() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands alphaxiv \
+        'library:List folders and papers' \
+        "tools:List the alphaXiv tools, or show one tool's arguments" \
+        'call:Call an alphaXiv tool' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-alphaxiv-${words[1]}:"
+      case ${words[1]} in
+        library)
+          _arguments ${_orx_common} '--json[Print JSON]' && ret=0
+          ;;
+        tools)
+          _arguments ${_orx_common} '1:: : _orx__alphaxiv_tools' && ret=0
+          ;;
+        call)
+          _arguments \
+            ${_orx_common} \
+            '1:tool: _orx__alphaxiv_tools' \
+            '2::arguments (a JSON object, or - for stdin): ' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__project] )) || _orx__project() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands project \
+        "view:Show a local project's details and experiment tree" \
+        "edit:Edit a local project's name or run command" \
+        'share:Save a project as a .orx file, or publish it as an openresearch.sh link' \
+        'create:From a chat, propose making it a project of its own' \
+        "unpublish:Delete a project's published openresearch.sh link and its file" \
+        'import:Open a shared .orx file or openresearch.sh link as a new project' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-project-${words[1]}:"
+      case ${words[1]} in
+        view)
+          _arguments \
+            ${_orx_common} \
+            '--all[Include archived experiments in the listing]' \
+            '1:: : _orx__projects' \
+            && ret=0
+          ;;
+        edit)
+          _arguments \
+            ${_orx_common} \
+            '--name=[Rename the project]:name: ' \
+            "--run-command=[Set the project's default run command ('' clears it)]:command: " \
+            '1:: : _orx__projects' \
+            && ret=0
+          ;;
+        share)
+          _arguments \
+            ${_orx_common} \
+            '(--publish)--out=[File to write (default ./<project>.orx)]:file:_files -g "*.orx(-.)"' \
+            '(--out)--publish[Upload the file to openresearch.sh and print a link]' \
+            "(--no-chats)*--chat=[Include only this chat's transcript]:chat id: " \
+            '(--chat)--no-chats[Leave every chat out]' \
+            '--no-logs[Leave run logs out]' \
+            '--no-artifacts[Leave the artifacts folder out]' \
+            '1:: : _orx__projects' \
+            && ret=0
+          ;;
+        create)
+          _arguments \
+            ${_orx_common} \
+            "--name=[The project's name]:name: " \
+            '--path=[Folder for its code; it must be new or empty]:folder:_directories' \
+            && ret=0
+          ;;
+        unpublish)
+          _arguments ${_orx_common} '1:: : _orx__projects' && ret=0
+          ;;
+        import)
+          _arguments \
+            ${_orx_common} \
+            '--path=[Folder to create the project in]:folder:_directories' \
+            '1:file or openresearch.sh link:_files -g "*.orx(-.)"' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__compute] )) || _orx__compute() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    ${_orx_common} \
+    ${_orx_json} \
+    ${_orx_catalog} \
+    '1: :->command' \
+    '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands compute \
+        'catalog:Browse cloud offers (also the behavior without a subcommand)' \
+        "status:List backends and the default for the chat's or folder's project" \
+        'show:Inspect backend configuration and hardware or credential sources' \
+        'default:Change the default for future runs only' \
+        'configure:Save supplied settings' \
+        'test:Test execution readiness' \
+        'connect:Authenticate interactively, then test readiness' \
+        'ssh-config:Read or safely replace ~/.ssh/config' \
+        'instructions:Machine-wide, user-owned compute guidance' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-compute-${words[1]}:"
+      case ${words[1]} in
+        catalog)
+          _arguments ${_orx_common} ${_orx_json} ${_orx_catalog} && ret=0
+          ;;
+        status)
+          _arguments ${_orx_common} ${_orx_json} && ret=0
+          ;;
+        show)
+          _arguments ${_orx_common} ${_orx_json} '1:backend: _orx__backends' && ret=0
+          ;;
+        default)
+          _orx__compute_default && ret=0
+          ;;
+        configure)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            '1:backend: _orx__backends' \
+            '--host=[SSH host alias the settings apply to]:host:_ssh_hosts' \
+            '--container=[Docker container on the SSH host]:container: ' \
+            '--remote-root=[Absolute remote dir for runs and the source cache]:directory: ' \
+            "--keep-remote-runs=[Keep every finished run's remote dir]:keep:(true false)" \
+            '--default-host=[Default SSH host]:host:_ssh_hosts' \
+            '--partition=[Slurm partition]:partition: ' \
+            '--account=[Slurm account]:account: ' \
+            '--qos=[Default #SBATCH --qos for Slurm runs]:qos: ' \
+            '--time-limit=[Slurm time limit]:time limit: ' \
+            '--cpus-per-task=[Default #SBATCH --cpus-per-task for Slurm runs]:cpus: ' \
+            '--mem=[Default #SBATCH --mem for Slurm runs (64G, 4000M, or megabytes)]:memory: ' \
+            '*--sbatch-arg=[An extra #SBATCH option for every Slurm run; replaces the saved list]:sbatch option: ' \
+            '--request-one-task=[Write #SBATCH --ntasks=1 into every Slurm job]:request:(true false)' \
+            '--context=[Kubernetes context]:context: ' \
+            '--namespace=[Kubernetes namespace]:namespace: ' \
+            '--address=[Ray cluster address]:address:_urls' \
+            '*--clear=[Clear a saved field]:field:(credentials host container remote-root keep-remote-runs default-host partition account qos time-limit cpus-per-task mem sbatch-arg request-one-task context namespace address)' \
+            '--credentials-file=[JSON credentials file, or - for stdin]:file:_files' \
+            && ret=0
+          ;;
+        test|connect)
+          _arguments ${_orx_common} ${_orx_json} ${_orx_check} && ret=0
+          ;;
+        ssh-config)
+          _orx__compute_ssh_config && ret=0
+          ;;
+        instructions)
+          _orx__compute_instructions && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__compute_default] )) || _orx__compute_default() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} ${_orx_json} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands 'compute default' \
+        "set:Set the default for the chat's or folder's project, or the machine's outside one" \
+        "clear:Return the project to the machine's default" \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        set)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            '--flavor=[Default hardware flavor]:flavor: ' \
+            "--machine[Set the machine's default, which projects without their own follow]" \
+            '1:backend: _orx__backends' \
+            && ret=0
+          ;;
+        clear)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            "--machine[Clear the machine's default instead]" \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__compute_ssh_config] )) || _orx__compute_ssh_config() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} ${_orx_json} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands 'compute ssh-config' \
+        'show:Print ~/.ssh/config' \
+        'set:Replace ~/.ssh/config if it still matches what was read' \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        show)
+          _arguments ${_orx_common} ${_orx_json} && ret=0
+          ;;
+        set)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            '--file=[Replacement content (- reads stdin)]:file:_files' \
+            '--previous-file=[File containing the exact previously read content]:file:_files' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__compute_instructions] )) || _orx__compute_instructions() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} ${_orx_json} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands 'compute instructions' \
+        'show:Print the compute guidance and its revision' \
+        'path:Initialize the file if absent and print its absolute path' \
+        'set:Replace the guidance if its revision still matches' \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        show|path)
+          _arguments ${_orx_common} ${_orx_json} && ret=0
+          ;;
+        set)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            '--file=[Replacement content (- reads stdin)]:file:_files' \
+            '--expected-revision=[SHA-256 revision returned by show --json]:revision: ' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__instance] )) || _orx__instance() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands instance \
+        'create:Provision a standalone GPU or CPU instance in an org' \
+        "list:List an org's instances" \
+        'delete:Terminate an instance (destroys the provider machine)' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-instance-${words[1]}:"
+      case ${words[1]} in
+        create)
+          _arguments \
+            ${_orx_common} \
+            '(--cpu --vcpus)--gpu=[Provision a GPU instance with this exact GPU id]:GPU id: _orx__gpus' \
+            '(--cpu)--count=[GPUs per instance (default 1)]:count: ' \
+            '(--cpu)--disk=[Disk in GB (default 100)]:disk (GB): ' \
+            '(--cpu)--provider=[Provider to provision from]:provider: _orx__providers' \
+            '(--gpu --count --disk --provider)--cpu=[Provision a CPU-only instance with this flavor]:flavor:((cpu5c\:compute cpu5g\:general cpu5m\:memory-optimized))' \
+            '(--gpu)--vcpus=[vCPUs for a CPU instance (default 8)]:vcpus:(2 8 32)' \
+            '1:organization: _orx__orgs' \
+            && ret=0
+          ;;
+        list)
+          _arguments ${_orx_common} '1:organization: _orx__orgs' && ret=0
+          ;;
+        delete)
+          _arguments ${_orx_common} '1:instance (sandbox) id (orx instance list): ' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__ssh_key] )) || _orx__ssh_key() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands ssh-key \
+        'add:Register a public key on your account' \
+        'list:List registered keys, marking the ones usable from this computer' \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        add)
+          _arguments ${_orx_common} '1::public key:_files -g "*.pub(-.)"' && ret=0
+          ;;
+        list)
+          _arguments ${_orx_common} && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__exp] )) || _orx__exp() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands exp \
+        'archive:Hide ancestors, the selected experiment, or descendants' \
+        'unarchive:Restore archived experiments using the same scopes' \
+        'delete:Permanently delete an experiment with no children or active runs' \
+        'move:Re-parent an experiment and its subtree' \
+        "status:Show the experiment's status, run command, and latest run" \
+        "desc:View the experiment's description, or overwrite it" \
+        'run:Launch a locally initialized experiment through the run engine' \
+        'cancel:Cancel in-flight runs in an experiment, or one run with --run' \
+        "revise:Mark a stopped run as being repaired by this chat's agent" \
+        'flag:Settle a flag on a run' \
+        'abandon:Abandon a run whose outcome cannot be recovered' \
+        "wake:Send this chat the result of the experiment's latest run when it finishes" \
+        "view:Set, read, inspect or check the view an experiment's runs are drawn with" \
+        'wait:Wait for a run to finish' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-exp-${words[1]}:"
+      case ${words[1]} in
+        archive|unarchive)
+          _arguments \
+            ${_orx_common} \
+            '(--only --descendants)--ancestors[Ancestors, excluding the selected experiment]' \
+            '(--ancestors --descendants)--only[Only the selected experiment]' \
+            '(--ancestors --only)--descendants[Descendants, excluding the selected experiment]' \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        delete|wake)
+          _arguments ${_orx_common} '1:experiment: _orx__experiments' && ret=0
+          ;;
+        move)
+          _arguments \
+            ${_orx_common} \
+            '(--baseline)--parent=[New parent experiment in the same project]:experiment: _orx__experiments' \
+            '(--parent)--baseline[Make the experiment a new root (baseline)]' \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        status)
+          _arguments \
+            ${_orx_common} \
+            '--scheduler[Query live Slurm accounting as well]' \
+            '--run=[Inspect a particular run belonging to this experiment]:run: _orx__runs' \
+            "--json[Print the run's stage, progress, signals, estimate and flags as JSON]" \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        desc)
+          _arguments \
+            ${_orx_common} \
+            '--set=[Overwrite the description with this value]:description: ' \
+            '--stdin[Overwrite the description with the whole of stdin]' \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        run)
+          _arguments \
+            ${_orx_common} \
+            '--estimate[Estimate stage and total duration and cost without launching a run]' \
+            '--disk=[Disk in GB for a --backend openresearch instance (default 100)]:disk (GB): ' \
+            '--provider=[Provider for a --backend openresearch GPU flavor]:provider: _orx__providers' \
+            '--backend=[orx-supervised executor]:backend: _orx__backends' \
+            '--flavor=[Hardware flavor for the backend]:flavor: ' \
+            '--org=[The org to bill the box to (--backend openresearch)]:organization: _orx__orgs' \
+            '--host=[SSH host alias, or the Slurm login node]:host:_ssh_hosts' \
+            '(--no-container)--container=[Existing running Docker container on the SSH host]:container: ' \
+            '(--container)--no-container[Run directly on the SSH host, overriding its saved container]' \
+            '--manifest=[Repo-relative path to the k8s manifest (default .orx/k8s.yaml)]:manifest:_files -g "*.(yaml|yml)(-.)"' \
+            '--image=[Docker image for the job]:image: ' \
+            '--timeout=[Job timeout (90s, 30m, 4h, 1d)]:timeout: ' \
+            '--cpus=[Cores for the job (--backend slurm)]:cpus: ' \
+            '--mem=[Host memory for the job (--backend slurm)]:memory: ' \
+            '--partition=[Slurm partition for this run]:partition: ' \
+            '--qos=[Slurm quality of service for this run]:qos: ' \
+            '--nodelist=[Slurm nodes to run on]:nodes: ' \
+            '--constraint=[Slurm node features to require]:constraint: ' \
+            '--exclude=[Slurm nodes to avoid]:nodes: ' \
+            '*--sbatch-arg=[An extra #SBATCH line for this run]:sbatch option: ' \
+            '--force[Launch even when another run is already in flight for this experiment]' \
+            '--invocation-context=[(hidden) Invocation identity forwarded as JSON]:JSON: ' \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        cancel)
+          _arguments \
+            ${_orx_common} \
+            '--run=[Cancel only this run]:run: _orx__runs' \
+            '--reason=[Why the run is being stopped]:reason: ' \
+            '1:: : _orx__experiments' \
+            && ret=0
+          ;;
+        revise)
+          _arguments \
+            ${_orx_common} \
+            "--run=[The stopped run the repair follows: the experiment's newest]:run: _orx__runs" \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        flag)
+          _arguments \
+            ${_orx_common} \
+            '--flag=[The flag, as the wake or orx exp status names it]:flag: ' \
+            '(--ask --stop)--keep[The run is fine: keep it going]' \
+            '(--keep --stop)--ask[Leave the choice to the user]' \
+            '(--keep --ask)--stop[Stop the run, as orx exp cancel does]' \
+            '--reason=[Why, kept with the choice and shown with the run]:reason: ' \
+            '1:run: _orx__runs' \
+            && ret=0
+          ;;
+        abandon)
+          _arguments ${_orx_common} '1:run: _orx__runs' && ret=0
+          ;;
+        view)
+          _orx__exp_view && ret=0
+          ;;
+        wait)
+          _arguments \
+            ${_orx_common} \
+            '(1)--project=[Return on the first run in this project to complete]:project: _orx__projects' \
+            '--timeout=[Give up after this many seconds (default 1800)]:seconds: ' \
+            '--interval=[(hidden) Seconds between retries while the local database is busy]:seconds: ' \
+            '(--project)1:: : _orx__experiments' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__exp_view] )) || _orx__exp_view() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands 'exp view' \
+        "set:Save the view, patterns or stage plan this experiment's runs are drawn with" \
+        "get:Print the experiment's saved view, or the one orx draws when none is saved" \
+        "show:Describe the run's current card from its collected data" \
+        'check:Check a view against what a run reported' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-exp-view-${words[1]}:"
+      case ${words[1]} in
+        set)
+          _arguments \
+            ${_orx_common} \
+            "(--stdin)--file=[Read the view's markup from this file]:file:_files" \
+            "(--file)--stdin[Read the view's markup from standard input]" \
+            "--pattern=[Read signals from the run's log with the JSON patterns in this file]:file:_files -g '*.json(-.)'" \
+            "--config=[Read the experiment's config from this JSON file]:file:_files -g '*.json(-.)'" \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        get)
+          _arguments \
+            ${_orx_common} \
+            '--json[Print the markup, its tree and where it comes from as JSON]' \
+            '1:experiment: _orx__experiments' \
+            && ret=0
+          ;;
+        show)
+          _arguments ${_orx_common} '1:: : _orx__runs' && ret=0
+          ;;
+        check)
+          _arguments \
+            ${_orx_common} \
+            "--file=[Check this file's markup instead of the saved view]:file:_files" \
+            "--pattern=[Check this file's patterns instead of the saved ones]:file:_files -g '*.json(-.)'" \
+            '--json[Print what the run reported and what the view draws as JSON]' \
+            '1:run: _orx__runs' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__agents] )) || _orx__agents() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} ${_orx_json} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands agents \
+        'label:Name a row or pin a logo on it' \
+        'add-endpoint:Add an OpenAI-compatible endpoint for OpenCode to run' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:orx-agents-${words[1]}:"
+      case ${words[1]} in
+        label)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            '(--clear-name)--name=[The name Settings and the model picker show]:name: ' \
+            "(--clear-logo)--logo=[A logo slug from the dashboard's set]:logo slug: " \
+            "--emoji=[An emoji for the row's icon]:emoji: " \
+            "--color=[The icon's color (needs --emoji)]:color:(gray red orange amber green teal blue indigo purple pink)" \
+            "(--name)--clear-name[Go back to the row's own name]" \
+            '(--logo)--clear-logo[Remove the pinned logo]' \
+            '1:row key (orx agents): ' \
+            && ret=0
+          ;;
+        add-endpoint)
+          _arguments \
+            ${_orx_common} \
+            ${_orx_json} \
+            '--name=[Name of the endpoint row]:name: ' \
+            '--url=[The address ending in /v1]:url:_urls' \
+            '--model=[A model the endpoint lists at /models]:model: ' \
+            "--context=[The model's context window in tokens]:tokens [32768]: " \
+            "(--key-env)--key=[The endpoint's API key]:key: " \
+            "(--key)--key-env=[The environment variable holding the endpoint's API key]:variable:_parameters -g '*export*'" \
+            '--logo=[A logo slug to pin on the new row]:logo slug: ' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__library] )) || _orx__library() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  local which=${words[1]}
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands ${which} \
+        'add:Save a file or ZIP across projects; replaces an entry of the same name' \
+        && ret=0
+      ;;
+    args)
+      [[ ${words[1]} == add ]] &&
+        _arguments ${_orx_common} '1:file or ZIP:_files' && ret=0
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__instructions] )) || _orx__instructions() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands instructions \
+        'show:Print them (the default)' \
+        'propose:Ask the user, on a card in this chat, to replace them with a file' \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        show)
+          _arguments ${_orx_common} && ret=0
+          ;;
+        propose)
+          _arguments ${_orx_common} '1:file:_files' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__discover] )) || _orx__discover() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands discover \
+        'keyword:alphaXiv full-text BM25 retrieval with match snippets' \
+        'embedding:alphaXiv semantic title/abstract retrieval' \
+        'openalex:OpenAlex scholarly-graph search across disciplines' \
+        "biorxiv:bioRxiv preprint search through OpenAlex's bioRxiv index" \
+        'pubmed:PubMed biomedical literature search through NCBI E-utilities' \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        keyword|embedding|openalex|biorxiv|pubmed)
+          _arguments ${_orx_common} ${_orx_discover} && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__delete] )) || _orx__delete() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands delete \
+        'database:Delete only the database and its SQLite sidecars' \
+        'db:(hidden alias for database) Delete only the database' \
+        'cli:Delete the running orx executable and its installer receipt' \
+        'all:Delete both the database and CLI executable' \
+        && ret=0
+      ;;
+    args)
+      _arguments ${_orx_common} && ret=0
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__telemetry] )) || _orx__telemetry() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands telemetry \
+        'status:Show whether analytics is on, why, and the anonymous install id' \
+        'on:Enable anonymous usage analytics' \
+        'off:Disable anonymous usage analytics on this machine' \
+        && ret=0
+      ;;
+    args)
+      _arguments ${_orx_common} && ret=0
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_orx__remote_host] )) || _orx__remote_host() {
+  local curcontext="${curcontext}" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C ${_orx_common} '1: :->command' '*:: :->args' && ret=0
+  case ${state} in
+    command)
+      _orx__subcommands remote-host \
+        'ensure:(hidden) start the persistent remote host unless it is running' \
+        'status:(hidden) report the persistent remote host' \
+        'attach:(hidden) attach to the persistent remote host' \
+        'stop:(hidden) stop the persistent remote host' \
+        'restart:(hidden) restart the persistent remote host' \
+        && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        ensure)
+          _arguments \
+            ${_orx_common} \
+            '--expected-instance=[(hidden) Instance the host must be]:instance: ' \
+            && ret=0
+          ;;
+        attach|restart)
+          _arguments \
+            ${_orx_common} \
+            '--expected-instance=[(hidden) Instance the host must be (required)]:instance: ' \
+            && ret=0
+          ;;
+        status|stop)
+          _arguments ${_orx_common} && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+_orx "$@"
+
+# -----------------------------------------------------------------------------
+#
+# vim: ft=zsh sw=2 ts=2 et
