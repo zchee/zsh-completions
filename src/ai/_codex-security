@@ -1,0 +1,1592 @@
+#compdef codex-security cs
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://github.com/openai/codex-security (sdk/typescript)
+#
+# codex-security 0.12.1 (npm @openai/codex-security, also installed as `cs`)
+#
+# Generated from `codex-security --llms-full --format json` run with
+# CODEX_SECURITY_ENABLE_DEPENDENCY_EXPLOITABILITY=1: the incur manifest carries
+# the JSON Schema of every registered command's positionals and options. The
+# CLI is built on incur, and dist/cli.js (plain tsc output in the npm package)
+# rewrites argv before incur parses it, so part of the surface exists only
+# there. Generator, overlay tables and probes are kept in
+# .omc/research/codex-security-completion/.
+#
+# Items marked "(hidden)" are accepted by the CLI but absent from --help.
+# Each was confirmed against the binary: the oracle is
+# `<path> <candidate> [value] --zz-definitely-not-a-flag`, which reports the
+# first unknown flag from the left, so a registered candidate yields
+# "Unknown flag: --zz-definitely-not-a-flag".
+#
+#   * root:            --update (same as `update`; dropped from help by
+#                      cli-help.js)
+#   * exploitability:  the whole tree (check, run and its 22 tools), registered
+#                      only when CODEX_SECURITY_ENABLE_DEPENDENCY_EXPLOITABILITY=1
+#                      is set; offered always so `VAR=1 codex-security ...`
+#                      completes too
+#   * publish check:   --to (only `linear` is accepted)
+#   * publish scan:    --csv
+#   * scan:            --no-owner-suggestions (incur negates any option with
+#                      --no-NAME; it is offered only here, where the option has
+#                      no default and the negation overrides project config)
+#   * validate, login, logout, export: --format, --json, --full-output and
+#                      --filter-output (help hides them; JSON is rejected
+#                      there except `validate --scan`)
+#
+# Documented only in help prose or option descriptions, so not marked:
+# scan --validate=NAME (provider `continuum`), scan import --csv FILE (legacy
+# input spelling), --no-json/--no-full-output/--no-token-count on scan and
+# scan import, import semgrep --semgrep-deployment/--semgrep-ref and import
+# snyk --snyk-org (rewritten to --deployment/--ref/--org before parsing).
+#
+# Left out on purpose:
+#   * scan --filter-output and --format md: rejected for scan results.
+#   * scan import --json FILE (legacy input): --json is completed as the
+#     output switch it also is.
+#   * camelCase spellings (--dryRun), which incur accepts beside kebab-case.
+#   * --no-NAME for every other option, including mcp add --no-all, which the
+#     strict parser of the mcp and skills commands rejects.
+#   * `codex-security codex-security ...` (a repeated program name is dropped).
+#   * --incur-update-check (rejected) and the COMPLETE=<shell> /
+#     _COMPLETE_INDEX engine behind the shipped `completions zsh` shim.
+#
+# Dynamic values: scan IDs from `codex-security scans list --json` (local
+# state, about 0.7 s, so uncached), git refs, MCP client names (the list
+# `mcp add --agent` prints for an unknown name, plus the aliases in
+# dist/cli-mcp.js) and AWS profiles from the AWS config files.
+#
+# -----------------------------------------------------------------------------
+
+function _codex-security() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a _codex_security__common
+  _codex_security__common=(
+    '(- *)'{-h,--help}'[Show help]'
+    '(- *)--version[Show version]'
+    '--schema[Show JSON Schema for command]'
+    '(--llms-full)--llms[Print LLM-readable manifest]'
+    '(--llms)--llms-full[Print the full LLM-readable manifest]'
+    '--token-count[Print token count of output (instead of output)]'
+    '--token-limit=[Maximum tokens in the text view]:count:'
+    '--token-offset=[Start the text view at this token]:count:'
+  )
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '(- *)--mcp[Start as MCP stdio server]' \
+    '(- *)--update[(hidden) update the CLI; same as the update command]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'bulk-scan:Discover and scan multiple repositories'
+        'classify-severity:Assess severity for saved findings or canonical records'
+        'completions:Generate a shell completion script'
+        'dedupe:Find duplicates against the saved findings corpus'
+        'exploitability:(hidden) investigate dependency vulnerabilities; requires CODEX_SECURITY_ENABLE_DEPENDENCY_EXPLOITABILITY=1'
+        'export:Export saved findings or a threat model without running an analysis'
+        'feedback:Send feedback to OpenAI and return a feedback ID'
+        'findings:Review saved findings (default: list)'
+        'import:Collect findings from Continuum, GitHub, Semgrep, Snyk or Sonar'
+        'info:Show SDK metadata and resolved configuration'
+        'init:Create a starter project configuration'
+        'install-hook:Install a pre-commit hook that scans staged and unstaged working-tree changes and blocks on errors or findings at the selected severity'
+        'login:Sign in with ChatGPT or store credentials'
+        'logout:Remove the stored Codex Security sign-in'
+        'mcp:Register the read-only info tool or check its server startup and catalog'
+        'patch:Patch one or more security issues'
+        'policy:Draft SECURITY.md for review'
+        'publish:Publish Codex Security findings'
+        'scan:Scan a repository, selected paths, or Git changes'
+        'scan-components:Scan project components independently and combine their results'
+        'scans:Review saved scans (default: list)'
+        'skills:Manage generated CLI command guidance'
+        'skill:Manage generated CLI command guidance'
+        'suggest-owners:Suggest finding owners from CODEOWNERS and Git history'
+        'update:Update the CLI or show the command for this installation'
+        'validate:Assess candidate security findings using source evidence, or submit sealed findings to a validation provider'
+        'verify-fix:Verify existing security fixes without changing the repository'
+      )
+      _describe -t commands 'codex-security command' commands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-$words[1]:"
+      case $words[1] in
+        bulk-scan) _codex-security__bulk-scan && ret=0 ;;
+        classify-severity) _codex-security__classify-severity && ret=0 ;;
+        completions) _codex-security__completions && ret=0 ;;
+        dedupe) _codex-security__dedupe && ret=0 ;;
+        exploitability) _codex-security__exploitability && ret=0 ;;
+        export) _codex-security__export && ret=0 ;;
+        feedback) _codex-security__feedback && ret=0 ;;
+        findings) _codex-security__findings && ret=0 ;;
+        import) _codex-security__import && ret=0 ;;
+        info) _codex-security__info && ret=0 ;;
+        init) _codex-security__init && ret=0 ;;
+        install-hook) _codex-security__install-hook && ret=0 ;;
+        login) _codex-security__login && ret=0 ;;
+        logout) _codex-security__logout && ret=0 ;;
+        mcp) _codex-security__mcp && ret=0 ;;
+        patch) _codex-security__patch && ret=0 ;;
+        policy) _codex-security__policy && ret=0 ;;
+        publish) _codex-security__publish && ret=0 ;;
+        scan) _codex-security__scan && ret=0 ;;
+        scan-components) _codex-security__scan-components && ret=0 ;;
+        scans) _codex-security__scans && ret=0 ;;
+        skills|skill) _codex-security__skills && ret=0 ;;
+        suggest-owners) _codex-security__suggest-owners && ret=0 ;;
+        update) _codex-security__update && ret=0 ;;
+        validate) _codex-security__validate && ret=0 ;;
+        verify-fix) _codex-security__verify-fix && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__bulk-scan() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(-c --config)'{-c+,--config=}'[Load a trusted YAML/JSON file (default: CODEX_SECURITY_PROJECT_CONFIG, otherwise no file)]:file:_files' \
+    '--recover[Recover failed or interrupted attempts in an existing campaign, preserving their artifacts and checkouts]' \
+    '--output-dir=[Results directory. Required with a CSV and used as the initial directory in the wizard]:path:_files -/' \
+    '*--knowledge-base=[Read shared security docs for every repository]:path:_files' \
+    '--workers=[Concurrent repository scans. Per-scan Codex workers are separate]:count:' \
+    '--mode=[Default scan mode for repositories without a CSV mode]:mode:(standard deep)' \
+    '--scan-prompt-file=[Append instructions from FILE to every scan]:file:_files' \
+    '--validation-prompt-file=[Replace final validation with FILE for every standard scan]:file:_files' \
+    '--post-scan-prompt-file=[Run FILE after each scan, including failures]:file:_files' \
+    '--model=[OpenAI model for each repository (default: gpt-5.6-sol)]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '--provider=[Inference provider for scans]:provider:(openai openrouter fireworks amazon-bedrock)' \
+    '--max-attempts=[Try each CSV row up to this many times per run]:count:' \
+    '--max-cost=[Stop each repository attempt if estimated USD cost exceeds AMOUNT]:usd:' \
+    '--max-total-cost=[Divide estimated USD among pending repository attempts, including retries, for this invocation]:usd:' \
+    '--plugin-path=[Codex Security plugin directory or ZIP (default: bundled plugin)]:path:_files' \
+    '--python=[Python interpreter (default: PYTHON or automatic discovery)]:path:_command_names -e' \
+    '*--codex=[Repeat TOML KEY=VALUE; e.g. --codex "model_reasoning_effort='\''high'\''". Prefer --effort for reasoning effort]:key=value:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::input:_files'
+}
+
+function _codex-security__classify-severity() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--runs=[Number of independent classification runs (1–10; default: 3)]:count:' \
+    '--records[Classify canonical records through host-provided reviews over version 1 JSON-RPC. Accepts --runs]' \
+    '--reprocess[Reclassify selected findings even when a matching assessment is saved]' \
+    '--scan=[Saved scan ID, unique prefix, or latest]:scan-id: _codex-security__scan_ids' \
+    '--scan-dir=[External completed scan directory]:path:_files -/' \
+    '--rubric=[Classification policy document. Takes precedence over the default rubric]:file:_files' \
+    '*--knowledge-base=[Supporting security context; repeat for more files or directories]:path:_files' \
+    '*--finding-id=[Classify only this finding ID; repeat to select deduplicated findings]:id:' \
+    '--model=[Model for rubric classification]:model:' \
+    '--effort=[Classification reasoning effort (default: medium)]:effort:(minimal low medium high xhigh)' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__completions() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':shell:(bash fish nushell zsh)'
+}
+
+function _codex-security__dedupe() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--concurrency=[Maximum concurrent dedupe jobs across Luna and Sol; use 1 for serial execution]:count:' \
+    '--records[Run the versioned records JSON-RPC protocol on stdin/stdout; use alone]' \
+    '--workflow-id=[Resume the named local findings workflow; reuses its saved scan]:workflow-id:' \
+    '--scan=[Saved scan ID, unique prefix, or latest]:scan-id: _codex-security__scan_ids' \
+    '--all-repositories[Search all repositories instead of only the saved scan'\''s repository]' \
+    '--findings-url=[Findings API base URL for service-backed deduplication]:url:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'check:Investigate a CVE or package with every enabled analyzer that has input'
+        'run:Read and update a single investigation'
+      )
+      _describe -t subcommands 'exploitability subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-exploitability-$words[1]:"
+      case $words[1] in
+        check) _codex-security__exploitability__check && ret=0 ;;
+        run) _codex-security__exploitability__run && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__exploitability__check() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '*--analyzer-input=[Set an enabled analyzer'\''s input for this run (NAME=PATH)]:analyzer-input:' \
+    '*--sources=[Limit sources to these functions. Repeat for each function]:sources:' \
+    '*--sinks=[Limit sinks to these functions. Repeat for each function]:sinks:' \
+    '--model=[Investigator model]:model:' \
+    '--effort=[Investigator reasoning effort]:effort:(minimal low medium high xhigh)' \
+    '--cyber-access-program=[Cyber access program for the investigator and reviewer turns]:cyber-access-program:(standard daybreak_blue daybreak_red)' \
+    '(-c --config)'{-c+,--config=}'[Codex Security project configuration file]:file:_files' \
+    '*--codex=[Pass a Codex model or provider configuration override]:key=value:' \
+    '--vuln-description=[Investigate a caller-supplied description for a named package]:vuln-description:' \
+    '--progress-events=[Stream investigation progress to a new JSON Lines file]:progress-events:_files' \
+    '--report-file=[Save the complete report in the selected --format (default JSON). The file must be new]:file:_files' \
+    '--format=[Output format]:format:(toon json yaml md jsonl html)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':subject:'
+}
+
+function _codex-security__exploitability__run() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'compare-versions:Compare left with right. order is -1, 0 or 1, or null if the versions cannot be compared'
+        'draft:Verify coverage and export a report for review without finalizing the investigation'
+        'finalize:Verify coverage and export the report with explicit observation attributions'
+        'ingest-graph-evidence:ingest dependency graph evidence'
+        'init:Start or reopen the investigation for a pinned checkout'
+        'is-version-affected:Check a version against frozen advisory records by package, or a stack catalog entry by sinkId. affected is null for missing or inconclusive data'
+        'next:Show the advisory, package scopes, plan and coverage'
+        'query-claims:Read current claim revisions'
+        'query-graph:query codex security graph'
+        'read-evidence:Read an original receipt by ID'
+        'record-assessments:Record one or more uses or dispositions. Explicitly cite each observation covered'
+        'record-claims:Record reusable premises and their source or receipt evidence'
+        'record-evidence:Import the actual result of a tool or artifact lookup'
+        'record-observations:Append a v2 stack document or captures from a recorded evidence receipt'
+        'record-trigger-analysis:Record advisory conditions for the supplied sinks'
+        'resolve-services:resolve codex security services'
+        'skill:Print the dependency exploitability investigation skill as Markdown'
+        'tools:List command inputs for this investigation'
+        'trace-code:trace codex security code'
+        'update-graph:update codex security graph'
+        'update-plan:update plan'
+        'version-in-range:Test a supplied version against a range. SemVer includes prereleases'
+      )
+      _describe -t subcommands 'exploitability run subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-exploitability-run-$words[1]:"
+      case $words[1] in
+        compare-versions) _codex-security__exploitability__run__compare-versions && ret=0 ;;
+        draft) _codex-security__exploitability__run__draft && ret=0 ;;
+        finalize) _codex-security__exploitability__run__finalize && ret=0 ;;
+        ingest-graph-evidence) _codex-security__exploitability__run__ingest-graph-evidence && ret=0 ;;
+        init) _codex-security__exploitability__run__init && ret=0 ;;
+        is-version-affected) _codex-security__exploitability__run__is-version-affected && ret=0 ;;
+        next) _codex-security__exploitability__run__next && ret=0 ;;
+        query-claims) _codex-security__exploitability__run__query-claims && ret=0 ;;
+        query-graph) _codex-security__exploitability__run__query-graph && ret=0 ;;
+        read-evidence) _codex-security__exploitability__run__read-evidence && ret=0 ;;
+        record-assessments) _codex-security__exploitability__run__record-assessments && ret=0 ;;
+        record-claims) _codex-security__exploitability__run__record-claims && ret=0 ;;
+        record-evidence) _codex-security__exploitability__run__record-evidence && ret=0 ;;
+        record-observations) _codex-security__exploitability__run__record-observations && ret=0 ;;
+        record-trigger-analysis) _codex-security__exploitability__run__record-trigger-analysis && ret=0 ;;
+        resolve-services) _codex-security__exploitability__run__resolve-services && ret=0 ;;
+        skill) _codex-security__exploitability__run__skill && ret=0 ;;
+        tools) _codex-security__exploitability__run__tools && ret=0 ;;
+        trace-code) _codex-security__exploitability__run__trace-code && ret=0 ;;
+        update-graph) _codex-security__exploitability__run__update-graph && ret=0 ;;
+        update-plan) _codex-security__exploitability__run__update-plan && ret=0 ;;
+        version-in-range) _codex-security__exploitability__run__version-in-range && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__exploitability__run__compare-versions() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__draft() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--report-file=[Save the complete report in the selected --format (default JSON). The file must be new]:file:_files' \
+    '--format=[Output format]:format:(toon json yaml md jsonl html)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__finalize() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--report-file=[Save the complete report in the selected --format (default JSON). The file must be new]:file:_files' \
+    '--format=[Output format]:format:(toon json yaml md jsonl html)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__ingest-graph-evidence() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__init() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '*--analyzer-input=[Set an enabled analyzer'\''s input for this run (NAME=PATH)]:analyzer-input:' \
+    '*--sources=[Limit sources to these functions. Repeat for each function]:sources:' \
+    '*--sinks=[Limit sinks to these functions. Repeat for each function]:sinks:' \
+    '--repo=[Target Git checkout]:repo:_files -/' \
+    '--vuln-description=[Question about the specified package. Use only for interactive initialization]:vuln-description:' \
+    '--json-stdin[Read optional investigation metadata from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::package:'
+}
+
+function _codex-security__exploitability__run__is-version-affected() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__next() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__query-claims() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__query-graph() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__read-evidence() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__record-assessments() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__record-claims() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__record-evidence() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__record-observations() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__record-trigger-analysis() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__resolve-services() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__skill() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__tools() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__trace-code() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__update-graph() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__update-plan() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__exploitability__run__version-in-range() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--state=[Path to the investigation SQLite file]:state:_files' \
+    '--json-stdin[Read one JSON document from standard input]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__export() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--artifact=[Saved artifact to export]:artifact:(findings threat-model)' \
+    '--scan=[Saved scan ID, unique prefix, or latest completed scan ('\''latest'\'')]:scan-id: _codex-security__scan_ids' \
+    '--export-format=[Findings: csv, json, servicenow-avit, or sarif (default). Threat models use md]:format:(csv json sarif md servicenow-avit)' \
+    '--avit-template=[Per-application CSV template required for servicenow-avit exports]:file:_files' \
+    '--output=[FILE to replace or '\''-'\'' for raw stdout. Default filenames are created only if absent]:file:_files' \
+    '--source-root=[Repository checkout used for SARIF source-line fingerprints]:path:_files -/' \
+    '--python=[Python interpreter for the bundled plugin exporter]:path:_command_names -e' \
+    '--format=[(hidden) Output format]:format:(toon json yaml md jsonl)' \
+    '--json[(hidden) Shorthand for --format json]' \
+    '--full-output[(hidden) Show full output envelope]' \
+    '--filter-output=[(hidden) Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::scan-dir:_files -/'
+}
+
+function _codex-security__feedback() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--reason=[Describe the problem]:reason:' \
+    '--include-logs[Upload diagnostic logs, including scan and worker conversations and tool output. Defaults to off]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::scan-id: _codex-security__scan_ids'
+}
+
+function _codex-security__findings() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'false-positive:Mark a finding as a false positive for future scans'
+        'imported:List imported vendor evidence for a local repository'
+        'list:List open findings for a repository across its scans'
+      )
+      _describe -t subcommands 'findings subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-findings-$words[1]:"
+      case $words[1] in
+        false-positive) _codex-security__findings__false-positive && ret=0 ;;
+        imported) _codex-security__findings__imported && ret=0 ;;
+        list) _codex-security__findings__list && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__findings__false-positive() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--reason=[Explanation for why the finding is a false positive]:reason:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':occurrence-id:'
+}
+
+function _codex-security__findings__imported() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::repository:_files -/'
+}
+
+function _codex-security__findings__list() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::repository:_files -/'
+}
+
+function _codex-security__import() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'continuum:Read all AWS Continuum issues or collect one finding with its matching validation evidence and patches'
+        'github:Read GitHub code scanning alerts without changing GitHub'
+        'github-advisories:Read GitHub security advisories without changing GitHub'
+        'semgrep:Read a full Semgrep Platform project and ref through the Web API'
+        'snyk:Read Snyk Open Source or Code issues for one monitored project'
+        'sonar:Collect Sonar security findings or replay a saved capture into the local workbench'
+      )
+      _describe -t subcommands 'import subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-import-$words[1]:"
+      case $words[1] in
+        continuum) _codex-security__import__continuum && ret=0 ;;
+        github) _codex-security__import__github && ret=0 ;;
+        github-advisories) _codex-security__import__github-advisories && ret=0 ;;
+        semgrep) _codex-security__import__semgrep && ret=0 ;;
+        snyk) _codex-security__import__snyk && ret=0 ;;
+        sonar) _codex-security__import__sonar && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__import__continuum() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--aws-profile=[AWS CLI profile (default: use the AWS CLI'\''s configured credentials)]:aws-profile: _codex-security__aws_profiles' \
+    '--aws-region=[AWS Region (default: use the AWS CLI'\''s configured Region)]:aws-region:' \
+    '--finding-id=[Short Continuum finding ID]:id:' \
+    '--source-root=[Absolute path of the selected checkout for --finding-id]:path:_files -/' \
+    '--repository-name=[Exact AWS source name for the selected finding'\''s repository]:repository-name:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':environment-id:'
+}
+
+function _codex-security__import__github() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '*--github-alert=[Exact alert number, regardless of state; repeat to select a subset]:github-alert:' \
+    '--github-ref=[Git reference to inspect (default: default branch)]:github-ref: _codex-security__git_refs' \
+    '--github-state=[State to list; all includes dismissed and fixed alerts. Not used with exact alert numbers]:github-state:(open closed dismissed fixed all)' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':repository:_files -/'
+}
+
+function _codex-security__import__github-advisories() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '*--github-advisory=[Exact GHSA ID; repeat to select a subset. Required for global advisories]:github-advisory:' \
+    '--github-advisory-source=[Advisory API to read; global requires exact IDs and never lists the database]:github-advisory-source:(repository global)' \
+    '--github-state=[Repository advisory list state; omit when selecting exact GHSA IDs]:github-state:(published draft triage closed)' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':repository:_files -/'
+}
+
+function _codex-security__import__semgrep() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(--semgrep-deployment)--deployment=[Semgrep deployment slug (alias: --semgrep-deployment)]:deployment:' \
+    '(--semgrep-ref)--ref=[Exact source ref, for example refs/heads/main (alias: --semgrep-ref)]:ref:' \
+    '--semgrep-product=[Semgrep Findings API issue type]:semgrep-product:(sast sca ai_sast)' \
+    '--source-repository-url=[Explicit mapping when the Semgrep project has no SCM URL]:source-repository-url:' \
+    '(--deployment)--semgrep-deployment=[Alias for --deployment]:deployment:' \
+    '(--ref)--semgrep-ref=[Alias for --ref]:ref:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':project:'
+}
+
+function _codex-security__import__snyk() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(--snyk-org)--org=[Snyk organization ID (alias: --snyk-org)]:org:' \
+    '--snyk-product=[Snyk product to retrieve]:snyk-product:(open-source code)' \
+    '--snyk-api-origin=[Official regional Snyk API origin (default: https://api.snyk.io)]:snyk-api-origin:' \
+    '--source-repository-url=[Explicit source-control repository mapping for the monitored project]:source-repository-url:' \
+    '(--org)--snyk-org=[Alias for --org]:org:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':project:'
+}
+
+function _codex-security__import__sonar() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--sonar-project=[Sonar project key (defaults to the checkout’s project binding)]:sonar-project:' \
+    '--sonar-branch=[Analyzed Sonar branch (default: the project'\''s main branch)]:sonar-branch:' \
+    '--sonar-pull-request=[Sonar pull request key, instead of a branch]:sonar-pull-request:' \
+    '*--sonar-issue=[Exact Sonar security issue key. Repeat to import a selection]:sonar-issue:' \
+    '--source-repository-url=[Verified repository URL when Sonar has no SCM binding]:source-repository-url:' \
+    '--to=[Store locally, or also publish to Codex Security Cloud]:destination:(local cloud)' \
+    '--dry-run[Save a private evidence copy and preview the selected findings and destinations]' \
+    '--yes[Confirm import of the reviewed selection]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::capture:_files'
+}
+
+function _codex-security__info() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(-c --config)'{-c+,--config=}'[Load a trusted YAML/JSON file (default: CODEX_SECURITY_PROJECT_CONFIG, otherwise no file)]:file:_files' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__init() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::file:_files'
+}
+
+function _codex-security__install-hook() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--fail-on-severity=[Block commits for findings at or above LEVEL]:level:(critical high medium low)' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::repository:_files -/'
+}
+
+function _codex-security__login() {
+  if (( CURRENT > 2 )) && [[ $words[2] == status ]]; then
+    shift words
+    (( CURRENT-- ))
+    curcontext="${curcontext%:*}-status:"
+    _codex-security__login__status
+    return
+  fi
+  _codex-security__login__root
+}
+
+function _codex-security__login__target() {
+  local -a subcommands
+  subcommands=('status:Check effective scan authentication')
+  _describe -t subcommands subcommand subcommands
+}
+
+function _codex-security__login__root() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--device-auth[Use device auth if your workspace allows it]' \
+    '--with-api-key[Read an API key from stdin]' \
+    '--with-access-token[Read an access token from stdin]' \
+    '--format=[(hidden) Output format]:format:(toon json yaml md jsonl)' \
+    '--json[(hidden) Shorthand for --format json]' \
+    '--full-output[(hidden) Show full output envelope]' \
+    '--filter-output=[(hidden) Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '1:: : _codex-security__login__target'
+}
+
+function _codex-security__login__status() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__logout() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[(hidden) Output format]:format:(toon json yaml md jsonl)' \
+    '--json[(hidden) Shorthand for --format json]' \
+    '--full-output[(hidden) Show full output envelope]' \
+    '--filter-output=[(hidden) Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__mcp() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'add:Register the read-only info tool with detected clients'
+        'doctor:Check the current CLI'\''s MCP startup and tool catalog'
+      )
+      _describe -t subcommands 'mcp subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-mcp-$words[1]:"
+      case $words[1] in
+        add) _codex-security__mcp__add && ret=0 ;;
+        doctor) _codex-security__mcp__doctor && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__mcp__add() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '*--agent=[Target a specific agent. Repeat to select more agents]:agent: _codex-security__mcp_agents' \
+    '--all[Register all compatible clients in the selected scope]' \
+    '--exec=[Literal executable name or path]:exec:_command_names -e' \
+    '--package=[Run this npm package with npx]:package:' \
+    '*--arg=[Literal argument to --exec or --package. Repeat in order]:arg:' \
+    '(-c --command)'{-c+,--command=}'[Launcher command line or HTTP(S) URL. For literal arguments use --exec and --arg]:command:' \
+    '--scope=[Installation scope (default: user)]:scope:(project user)' \
+    '--no-global[Compatibility spelling for --scope project]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__mcp__doctor() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__patch() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--host[Run one hosted patch over JSON-RPC stdin/stdout; use alone]' \
+    '--verification-mode=[Use static source review or standard verification (default: standard)]:verification-mode:(static standard)' \
+    '--auth=[Select ChatGPT, OPENAI_API_KEY/CODEX_API_KEY, or automatic authentication]:auth:(auto chatgpt api-key)' \
+    '--model=[Model to use (default: gpt-5.6-sol)]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '--external-sandbox[Use the container'\''s isolation instead of the Codex sandbox (default: false)]' \
+    '--scan=[Patch open findings from a saved scan ID or the latest completed scan]:scan-id: _codex-security__scan_ids' \
+    '--severity=[Patch saved findings at or above LEVEL]:level:(critical high medium low)' \
+    '*--linear-issue=[Linear issue identifier or URL; repeat for more issues]:linear-issue:' \
+    '--linear-project=[Patch every open issue in this Linear project]:linear-project:' \
+    '--linear-filter=[JSON Linear issue filter for --linear-project]:linear-filter:' \
+    '--linear-api-key=[Linear personal API key; defaults to CODEX_SECURITY_LINEAR_API_KEY]:linear-api-key:' \
+    '--create-pr[Create a draft GitHub pull request or GitLab merge request after verified patches]' \
+    '--assess-patch-risk[Assess the completed patch and return the risk report]' \
+    '--validation-prompt-file=[Read custom patch validation instructions from a UTF-8 file]:file:_files' \
+    '--resume-pr=[Resume publication of a saved patch branch without patching again]:resume-pr:' \
+    '*--codex=[Repeat TOML KEY=VALUE; quote strings, e.g. --codex "model='\''gpt-5.6-terra'\''" or --codex "model_reasoning_effort='\''high'\''"]:key=value:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '*:issues:_files'
+}
+
+function _codex-security__policy() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--path=[Generate SECURITY.md for this repository-relative component directory]:path:_files' \
+    '*--knowledge-base=[Add architecture or security-context files; repeat for multiple paths]:path:_files' \
+    '--output-dir=[Private artifact directory outside the repository (default: Codex Security state)]:path:_files -/' \
+    '--headless[Skip questions and sign-in prompts]' \
+    '--dry-run[Check inputs without generating a policy]' \
+    '--auth=[Select ChatGPT, OPENAI_API_KEY/CODEX_API_KEY, or automatic authentication]:auth:(auto chatgpt api-key)' \
+    '--model=[Model to use (default: gpt-5.6-sol)]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '--provider=[Inference provider for policy generation]:provider:(openai openrouter fireworks amazon-bedrock)' \
+    '--max-cost=[Stop when estimated total USD cost across all three stages exceeds AMOUNT]:usd:' \
+    '--plugin-path=[Codex Security plugin directory or ZIP (default: bundled plugin)]:path:_files' \
+    '--python=[Python interpreter (default: PYTHON or automatic discovery)]:path:_command_names -e' \
+    '*--codex=[Repeat TOML KEY=VALUE; e.g. --codex "model_reasoning_effort='\''high'\''". Prefer --effort for reasoning effort]:key=value:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::repository:_files -/'
+}
+
+function _codex-security__publish() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'check:Check saved scan history and Linear access without creating issues'
+        'findings:Preview and import a saved scanner report locally or to Cloud'
+        'scan:Publish findings from a completed scan'
+      )
+      _describe -t subcommands 'publish subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-publish-$words[1]:"
+      case $words[1] in
+        check) _codex-security__publish__check && ret=0 ;;
+        findings) _codex-security__publish__findings && ret=0 ;;
+        scan) _codex-security__publish__scan && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__publish__check() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--to=[(hidden) Publication destination; only linear is accepted]:destination:(linear)' \
+    '--linear-team=[Linear team ID; defaults to CODEX_SECURITY_LINEAR_TEAM]:linear-team:' \
+    '--linear-api-key=[Linear personal API key; defaults to CODEX_SECURITY_LINEAR_API_KEY]:linear-api-key:' \
+    '--linear-project=[Optional Linear project ID; defaults to CODEX_SECURITY_LINEAR_PROJECT]:linear-project:' \
+    '--project=[Alias for --linear-project]:project:' \
+    '--linear-assignee=[Linear assignee email or user ID; omit to leave issues unassigned]:linear-assignee:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':scan-dir:_files -/'
+}
+
+function _codex-security__publish__findings() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--to=[Import destination (required)]:destination:(cloud local)' \
+    '--repository=[Local repository path for --to local; authorized repository ID or URL for --to cloud]:repository:_files -/' \
+    '--provider=[Select the file reader for this report. OpenGrep findings use the semgrep storage provider]:provider:(wiz armorcode snyk semgrep trivy opengrep endor github inspector blackduck veracode sonar continuum checkmarx tenable crowdstrike tenzai)' \
+    '--source-repository-url=[Source repository URL when required by the selected reader]:source-repository-url:' \
+    '--inspector-project-arn=[Full Inspector project ARN independently verified for --source-repository-url]:inspector-project-arn:' \
+    '--trivy-scan-root=[Repository-relative directory scanned by Trivy. Use . for the repository root]:trivy-scan-root:_files -/' \
+    '--source-key=[Stable vendor tenant and finding namespace; not a project selection filter]:source-key:' \
+    '--dry-run[Read and preview the destination and findings without storing them]' \
+    '--yes[Confirm the previewed input without a prompt. Continuum inbox updates require a matching --dry-run]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':file:_files'
+}
+
+function _codex-security__publish__scan() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--to=[Required publication destination: linear or custom]:destination:(linear custom)' \
+    '--linear-team=[Linear team ID; defaults to CODEX_SECURITY_LINEAR_TEAM]:linear-team:' \
+    '--linear-api-key=[Linear personal API key; defaults to CODEX_SECURITY_LINEAR_API_KEY]:linear-api-key:' \
+    '--linear-project=[Optional Linear project ID; defaults to CODEX_SECURITY_LINEAR_PROJECT]:linear-project:' \
+    '--project=[Alias for --linear-project]:project:' \
+    '--linear-assignee=[Linear assignee email or user ID; omit to leave issues unassigned]:linear-assignee:' \
+    '*--finding-id=[Publish only this finding ID; repeat to select deduplicated findings (Linear only)]:id:' \
+    '--workflow-id=[Resume the named local scan, custom publication, and dedupe workflow]:workflow-id:' \
+    '*--scan=[Saved scan ID, unique prefix, or latest; Linear and custom accept one scan]:scan-id: _codex-security__scan_ids' \
+    '*--scan-dir=[Use the positional directory for one scan. Repeat this flag for destinations that accept multiple scans]:path:_files -/' \
+    '--findings-url=[Findings API base URL; required with --to custom (for example http://localhost:3000)]:url:' \
+    '--dry-run[Preview the findings without publishing them]' \
+    '--csv=[(hidden) Findings CSV for internal publication; not supported with linear or custom]:file:_files' \
+    '--skip-existing[Skip findings already recorded for this exact Linear destination]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::scan-dir:_files -/'
+}
+
+function _codex-security__scan() {
+  if (( CURRENT > 2 )) && [[ $words[2] == import ]]; then
+    shift words
+    (( CURRENT-- ))
+    curcontext="${curcontext%:*}-import:"
+    _codex-security__scan__import
+    return
+  fi
+  _codex-security__scan__root
+}
+
+function _codex-security__scan__target() {
+  _alternative \
+    'subcommands:subcommand:((import\:"Save CSV or JSON findings as a completed scan without security analysis"))' \
+    'directories:repository:_files -/'
+}
+
+function _codex-security__scan__root() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(-c --config)'{-c+,--config=}'[Load a trusted YAML/JSON file (default: CODEX_SECURITY_PROJECT_CONFIG, otherwise no file)]:file:_files' \
+    '--host[Run a scan over JSON-RPC stdin/stdout (use alone or with --diff REF). The host supplies the diff head]' \
+    '--workflow-id=[Reuse completed work in the named local findings workflow]:workflow-id:' \
+    '--cyber-access-program=[Experimental Cyber access program for scan turns (OpenAI provider only). Omit to preserve Codex defaults]:cyber-access-program:(standard daybreak_blue daybreak_red)' \
+    '--auth=[Select ChatGPT, OPENAI_API_KEY/CODEX_API_KEY, or automatic authentication (default: auto)]:auth:(auto chatgpt api-key)' \
+    '--verbose[Print additional scan diagnostics to stderr]' \
+    '--safety-identifier=[Stable hashed end-user ID for model requests (1–64 characters). Requires a compatible Codex runtime]:safety-identifier:' \
+    '*--path=[Scan only repository-relative paths; repeat for multiple paths]:path:_files' \
+    '*--exclude-path=[Exclude a literal repository-relative file or directory; repeat for multiple paths]:exclude-path:' \
+    '*--knowledge-base=[Security-context files or directories; repeatable. Replaces the configured list]:path:_files' \
+    '--rubric=[Use this Markdown file to grade findings. Takes precedence over the default severity rubric]:file:_files' \
+    '--scan-prompt-file=[Append model instructions from FILE to the scan prompt]:file:_files' \
+    '--validation-prompt-file=[Replace final validation with model instructions from FILE; standard mode only]:file:_files' \
+    '--post-scan-prompt-file=[Send FILE as model instructions after scanning (best effort); skips setup failures, cancellation, and cost exhaustion]:file:_files' \
+    '--diff=[Scan committed changes from this ref to --head; requires a clean, nonsparse checkout, including no untracked files]:ref: _codex-security__git_refs' \
+    '--working-tree[Scan staged, unstaged, and untracked changes against --base]' \
+    '--head=[End ref for --diff; must match the checked-out commit (default: HEAD)]:ref: _codex-security__git_refs' \
+    '--base=[Git base ref for --working-tree (default: HEAD)]:ref: _codex-security__git_refs' \
+    '--mode=[standard runs one scan; deep repeats discovery across workers for repository/path targets (default: standard)]:mode:(standard deep)' \
+    '--max-time=[Investigation minutes: advisory in Standard (default: unset); enforced Deep discovery limit (default and maximum: 5760)]:minutes:' \
+    '--workers=[Maximum concurrent deep-scan discovery workers]:count:' \
+    '--subagents=[Subagents available to each deep-scan worker. Zero is valid]:count:' \
+    '--stop-after-no-new=[Stop after this many consecutive discovery runs find no new issues]:count:' \
+    '--max-discovery-runs=[Maximum deep-scan discovery runs]:count:' \
+    '--max-time-hours=[Deprecated Deep-only alias for maxTimeMinutes / --max-time, in hours (default: 96; maximum: 96)]:hours:' \
+    '--model=[Model ID for the selected provider (OpenAI default: gpt-5.6-sol); set a model when selecting an external provider in CLI or project settings]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '--provider=[Override the configured provider; if omitted, use configured provider or openai]:provider:(openai openrouter fireworks amazon-bedrock)' \
+    '--output-dir=[New/empty artifact directory outside the enclosing Git worktree (default: Codex Security state; CODEX_SECURITY_STATE_DIR)]:path:_files -/' \
+    '--archive-existing[Archive existing results in the output directory set by --output-dir or configuration]' \
+    '--plugin-path=[Codex Security plugin directory or ZIP (default: bundled plugin)]:path:_files' \
+    '--python=[Python interpreter (default: PYTHON or automatic discovery)]:path:_command_names -e' \
+    '*--codex=[Repeat TOML KEY=VALUE; e.g. --codex "model_reasoning_effort='\''high'\''". Prefer --effort for reasoning effort]:key=value:' \
+    '--fail-on-severity=[Exit 1 for unresolved findings at or above LEVEL after patching]:level:(critical high medium low)' \
+    '--patch[Patch and verify findings after a scan without a cost limit]' \
+    '--validate=-[Validate after sealing the scan; --validate=NAME overrides the provider]:provider:(continuum)' \
+    '--patch-severity=[Patch threshold (default: low); requires --patch. Interactive runs can select findings]:level:(critical high medium low)' \
+    '--create-pr[Create a draft pull request or merge request after verified patches; requires --patch]' \
+    '--max-cost=[Estimated scan budget in USD; may overshoot. Run patching or validation separately]:usd:' \
+    '(--no-owner-suggestions)--owner-suggestions[Generate optional owner-suggestions.json after a committed scan (default: false)]' \
+    '--show-cost[Show estimated USD cost; always shown when a cost limit is set]' \
+    '--headless[Use plain text progress and skip interactive prompts]' \
+    '--dry-run[Validate local scan inputs without starting a scan]' \
+    '--mock[Save synthetic Standard scan findings without calling an LLM]' \
+    '(--owner-suggestions)--no-owner-suggestions[(hidden) do not generate owner suggestions, overriding project configuration]' \
+    '--format=[Output format]:format:(toon json yaml jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--no-json[Cancel an earlier --json]' \
+    '--no-full-output[Cancel an earlier --full-output]' \
+    '--no-token-count[Cancel an earlier --token-count]' \
+    '1:: : _codex-security__scan__target'
+}
+
+function _codex-security__scan__import() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--input-format=[Input format (default: inferred from .csv or .json)]:input-format:(csv json)' \
+    '--output-dir=[Artifact directory (default: Codex Security state; CODEX_SECURITY_STATE_DIR)]:path:_files -/' \
+    '--archive-existing[Archive existing results; requires --output-dir]' \
+    '--dry-run[Validate the input without saving a scan]' \
+    '--csv=[Legacy spelling: import FILE as CSV]:file:_files' \
+    '--format=[Output format]:format:(toon json yaml jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--no-json[Cancel an earlier --json]' \
+    '--no-full-output[Cancel an earlier --full-output]' \
+    '--no-token-count[Cancel an earlier --token-count]' \
+    ':file:_files'
+}
+
+function _codex-security__scan-components() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(-c --config)'{-c+,--config=}'[Load a trusted YAML/JSON file (default: CODEX_SECURITY_PROJECT_CONFIG, otherwise no file)]:file:_files' \
+    '--cyber-access-program=[Experimental Cyber access program for scan turns (OpenAI provider only). Omit to preserve Codex defaults]:cyber-access-program:(standard daybreak_blue daybreak_red)' \
+    '--auth=[Select ChatGPT, OPENAI_API_KEY/CODEX_API_KEY, or automatic authentication (default: auto)]:auth:(auto chatgpt api-key)' \
+    '*--component=[Scan this repository-relative path as a component; repeat for more]:component:' \
+    '--components-file=[Read a component plan from JSON]:components-file:_files' \
+    '--auto[Ask Codex to divide the project into components]' \
+    '--plan-only[Save components.json and print a command to run it. Explicit plans work offline]' \
+    '--headless[Print status lines instead of the interactive dashboard]' \
+    '--output-dir=[Empty results directory outside the repository]:path:_files -/' \
+    '--workers=[Concurrent component scans; deep workers are configured per scan]:count:' \
+    '*--knowledge-base=[Read shared security docs for every component]:path:_files' \
+    '--scan-prompt-file=[Append instructions from FILE to every scan]:file:_files' \
+    '--post-scan-prompt-file=[Run FILE after each scan, including failures]:file:_files' \
+    '--model=[Model for planning and component scans]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '--provider=[Inference provider for scans]:provider:(openai openrouter fireworks amazon-bedrock)' \
+    '--max-cost=[Stop each component scan if estimated USD cost exceeds AMOUNT]:usd:' \
+    '--max-total-cost=[Divide estimated USD among explicit components for this invocation]:usd:' \
+    '--show-cost[Show estimated USD cost; always shown when a cost limit is set]' \
+    '--plugin-path=[Codex Security plugin directory or ZIP (default: bundled plugin)]:path:_files' \
+    '--python=[Python interpreter (default: PYTHON or automatic discovery)]:path:_command_names -e' \
+    '*--codex=[Repeat TOML KEY=VALUE; e.g. --codex "model_reasoning_effort='\''high'\''". Prefer --effort for reasoning effort]:key=value:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::repository:_files -/'
+}
+
+function _codex-security__scans() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '--scan-root=[Include scans whose output is under ROOT]:scan-root:_files -/' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'compare:Compare findings from two scans. Uncached matches can use the model and save matching decisions'
+        'list:List saved scans for a repository or scan root'
+        'logs:Show saved activity for a scan and its workers'
+        'match:Match findings across completed scans. Uncached matches can use the model and save decisions'
+        'rerun:Start a new scan using saved settings and the current files at its saved checkout'
+        'resume:Resume an interrupted Standard or Deep Scan in its original session'
+        'show:Show the results and saved configuration for a scan'
+      )
+      _describe -t subcommands 'scans subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-scans-$words[1]:"
+      case $words[1] in
+        compare) _codex-security__scans__compare && ret=0 ;;
+        list) _codex-security__scans__list && ret=0 ;;
+        logs) _codex-security__scans__logs && ret=0 ;;
+        match) _codex-security__scans__match && ret=0 ;;
+        rerun) _codex-security__scans__rerun && ret=0 ;;
+        resume) _codex-security__scans__resume && ret=0 ;;
+        show) _codex-security__scans__show && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__scans__compare() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--model=[Model for finding matching (default: Codex'\''s configured model)]:model:' \
+    '--effort=[Matching reasoning effort (default: medium)]:effort:(minimal low medium high xhigh)' \
+    '--force[Recompute saved finding matches]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::before-id: _codex-security__scan_ids' \
+    '::after-id: _codex-security__scan_ids'
+}
+
+function _codex-security__scans__list() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--scan-root=[Include scans whose output is under ROOT]:scan-root:_files -/' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::repository:_files -/'
+}
+
+function _codex-security__scans__logs() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::scan-id: _codex-security__scan_ids'
+}
+
+function _codex-security__scans__match() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--all[Match all completed scans of the current repository]' \
+    '--model=[Model for finding matching (default: Codex'\''s configured model)]:model:' \
+    '--effort=[Matching reasoning effort (default: medium)]:effort:(minimal low medium high xhigh)' \
+    '--force[Recompute saved finding matches]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::before-id: _codex-security__scan_ids' \
+    '::after-id: _codex-security__scan_ids'
+}
+
+function _codex-security__scans__rerun() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--show-cost[Show estimated USD cost; always shown when a cost limit is set]' \
+    '--scan-prompt-file=[Supply additional scan instructions; required when the saved scan used them]:file:_files' \
+    '--validation-prompt-file=[Use FILE for custom validation; required when rerunning a custom-validation scan]:file:_files' \
+    '--verbose[Print additional scan diagnostics to stderr]' \
+    '--format=[Output format]:format:(toon json yaml jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::scan-id: _codex-security__scan_ids'
+}
+
+function _codex-security__scans__resume() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--show-cost[Show estimated USD cost; always shown when a cost limit is set]' \
+    '--verbose[Print additional scan diagnostics to stderr]' \
+    '--format=[Output format]:format:(toon json yaml jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':scan-id: _codex-security__scan_ids'
+}
+
+function _codex-security__scans__show() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--show-linked-findings[Show findings linked across previous scans]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '::scan-id: _codex-security__scan_ids'
+}
+
+function _codex-security__skills() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a subcommands
+      subcommands=(
+        'add:Install generated CLI command guidance in the user profile or current project'
+        'list:List generated CLI guidance for one grouping depth. Use the same depth as skills add to check an installation'
+        'ls:List generated CLI guidance for one grouping depth. Use the same depth as skills add to check an installation'
+      )
+      _describe -t subcommands 'skills subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:codex-security-skills-$words[1]:"
+      case $words[1] in
+        add) _codex-security__skills__add && ret=0 ;;
+        list|ls) _codex-security__skills__list && ret=0 ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+function _codex-security__skills__add() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--depth=[Grouping depth for generated skill files (default: 1)]:count:' \
+    '--scope=[Installation scope (default: user)]:scope:(project user)' \
+    '--no-global[Compatibility spelling for --scope project]' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__skills__list() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--depth=[Grouping depth for generated skill files (default: 1)]:count:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__suggest-owners() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--source-root=[Local Git repository (default: current directory); analyzes committed HEAD]:path:_files -/' \
+    '--model=[Model for owner suggestions (default: Codex Security model)]:model:' \
+    '--effort=[Reasoning effort (default: Codex Security effort)]:effort:(minimal low medium high xhigh)' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    ':findings:_files'
+}
+
+function _codex-security__update() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:'
+}
+
+function _codex-security__validate() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '(-c --config)'{-c+,--config=}'[Load a trusted YAML/JSON file (default: CODEX_SECURITY_PROJECT_CONFIG, otherwise no file)]:file:_files' \
+    '--scan=[Submit open findings from a saved scan ID or latest using the configured provider]:scan-id: _codex-security__scan_ids' \
+    '--records[Run the versioned validation JSON-RPC protocol on stdin/stdout; use alone]' \
+    '--auth=[Select ChatGPT, OPENAI_API_KEY/CODEX_API_KEY, or automatic authentication]:auth:(auto chatgpt api-key)' \
+    '--model=[Model to use (default: gpt-5.6-sol)]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '*--codex=[Repeat TOML KEY=VALUE; quote strings, e.g. --codex "model='\''gpt-5.6-terra'\''" or --codex "model_reasoning_effort='\''high'\''"]:key=value:' \
+    '--context=[Add inline security context and reviewer feedback]:text:' \
+    '--context-file=[Read security context and reviewer feedback from a UTF-8 file]:file:_files' \
+    '*--knowledge-base=[Add context files or directories (text, PDF, DOCX); repeat for multiple paths]:path:_files' \
+    '--output-schema=[Return JSON matching a Codex-supported JSON Schema file]:file:_files' \
+    '--format=[(hidden) Output format]:format:(toon json yaml md jsonl)' \
+    '--json[(hidden) Shorthand for --format json]' \
+    '--full-output[(hidden) Show full output envelope]' \
+    '--filter-output=[(hidden) Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '*:findings:_files'
+}
+
+function _codex-security__verify-fix() {
+  _arguments -s -S \
+    "${_codex_security__common[@]}" \
+    '--host[Run one hosted fix verification over JSON-RPC stdin/stdout; use alone]' \
+    '--verification-mode=[Use static source review or standard verification (default: standard)]:verification-mode:(static standard)' \
+    '--auth=[Select ChatGPT, OPENAI_API_KEY/CODEX_API_KEY, or automatic authentication]:auth:(auto chatgpt api-key)' \
+    '--model=[Model to use (default: gpt-5.6-sol)]:model:' \
+    '--effort=[Model reasoning effort (default: xhigh)]:effort:(minimal low medium high xhigh)' \
+    '--scan=[Verify open findings from a saved scan ID or the latest completed scan]:scan-id: _codex-security__scan_ids' \
+    '--severity=[Verify saved findings at or above LEVEL]:level:(critical high medium low)' \
+    '*--linear-issue=[Linear issue identifier or URL; repeat for more issues]:linear-issue:' \
+    '--linear-project=[Verify issues in this Linear project]:linear-project:' \
+    '--linear-filter=[JSON Linear issue filter for --linear-project]:linear-filter:' \
+    '--linear-api-key=[Linear personal API key; defaults to CODEX_SECURITY_LINEAR_API_KEY]:linear-api-key:' \
+    '*--codex=[Repeat TOML KEY=VALUE; quote strings, e.g. --codex "model='\''gpt-5.6-terra'\''" or --codex "model_reasoning_effort='\''high'\''"]:key=value:' \
+    '--format=[Output format]:format:(toon json yaml md jsonl)' \
+    '--json[Shorthand for --format json]' \
+    '--full-output[Show full output envelope]' \
+    '--filter-output=[Filter output by key paths (e.g. foo,bar.baz,a\[0,3\])]:keys:' \
+    '*:findings:_files'
+}
+
+# -----------------------------------------------------------------------------
+# Value helpers.
+# -----------------------------------------------------------------------------
+
+(( $+functions[_codex-security__scan_ids] )) ||
+function _codex-security__scan_ids() {
+  setopt localoptions extendedglob
+  local -a ids
+  local line
+  for line in ${(f)"$(_call_program scan-ids ${service:-codex-security} scans list --json 2>/dev/null)"}; do
+    [[ $line == (#b)*'"scanId"'[[:space:]]#:[[:space:]]#'"'([^\"]##)'"'* ]] && ids+=("${match[1]//:/\\:}:saved scan")
+  done
+  ids=('latest:latest completed scan' ${(u)ids})
+  _describe -t scan-ids 'scan ID' ids
+}
+
+(( $+functions[_codex-security__git_refs] )) ||
+function _codex-security__git_refs() {
+  local -a refs
+  refs=(HEAD ${(f)"$(_call_program git-refs git for-each-ref "--format='%(refname:short)'" refs/heads refs/remotes refs/tags 2>/dev/null)"})
+  _wanted git-refs expl 'git ref' compadd -a refs
+}
+
+(( $+functions[_codex-security__mcp_agents] )) ||
+function _codex-security__mcp_agents() {
+  local -a agents aliases
+  agents=(
+    antigravity cline cline-cli claude-code claude-desktop codex cursor
+    factory-droid fx gemini-cli goose github-copilot-cli grok-build hermes
+    junie kilo-code kimi-code kiro-cli mastracode mcporter opencode pi vscode
+    windsurf zed 'amp:Amp (user scope only)'
+  )
+  aliases=(
+    'cline-vscode:(hidden) alias for cline'
+    'codeium:(hidden) alias for windsurf'
+    'cascade:(hidden) alias for windsurf'
+    'droid:(hidden) alias for factory-droid'
+    'factory:(hidden) alias for factory-droid'
+    'gemini:(hidden) alias for gemini-cli'
+    'github-copilot:(hidden) alias for vscode'
+    'grok:(hidden) alias for grok-build'
+    'hermes-agent:(hidden) alias for hermes'
+    'kilo:(hidden) alias for kilo-code'
+    'kilocode:(hidden) alias for kilo-code'
+    'kimi:(hidden) alias for kimi-code'
+    'kiro:(hidden) alias for kiro-cli'
+    'mastra:(hidden) alias for mastracode'
+    'pi-agent:(hidden) alias for pi'
+  )
+  _describe -t mcp-agents 'MCP client' agents -- aliases
+}
+
+(( $+functions[_codex-security__aws_profiles] )) ||
+function _codex-security__aws_profiles() {
+  setopt localoptions extendedglob
+  local -a profiles
+  local file line
+  for file in ${AWS_CONFIG_FILE:-$HOME/.aws/config} ${AWS_SHARED_CREDENTIALS_FILE:-$HOME/.aws/credentials}; do
+    [[ -r $file ]] || continue
+    for line in ${(f)"$(<$file)"}; do
+      [[ $line == (#b)'['(profile[[:space:]]##|)([^\]]##)']'* ]] && profiles+=($match[2])
+    done
+  done
+  _wanted aws-profiles expl 'AWS profile' compadd -- ${(u)profiles}
+}
+
+_codex-security "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
