@@ -1,0 +1,219 @@
+#compdef go-yaml
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# go-yaml -- inspect how the go.yaml.in/yaml/v4 library tokenizes, parses,
+# loads and dumps YAML.
+#
+# Upstream: https://github.com/yaml/go-yaml (module go.yaml.in/yaml/v4 v4.0.0,
+#           package cmd/go-yaml)
+# Version:  go-yaml version 4.0.0.1 (the CLI's own version constant)
+#
+# go-yaml parses its command line with Go's stdlib flag package. The surface
+# below was derived from cmd/go-yaml/main.go and stage.go at v4.0.0 together
+# with `go-yaml --help`, `go-yaml -o help` and the flag package's own usage
+# dump (`go-yaml --zz-definitely-not-a-flag`) from the installed binary.
+#
+# Every registered flag is listed by --help, so no option is hidden. The
+# hidden items are values that --help does not name:
+#   -o help, -o ?               print the option list and exit; --help says
+#                               "use without value", which the flag package
+#                               rejects (it prints the list only as part of
+#                               the error)
+#   -f tokens, events, nodes    plural spellings accepted by parseStage();
+#                               the stage name is also matched
+#                               case-insensitively
+# Each was confirmed against the binary, with unknown names as the control:
+#   go-yaml -o '?'              -> Available options for -o/--option:
+#   go-yaml -o zzbogus -h       -> Error: unknown option: zzbogus
+#   printf 'a: 1\n' | go-yaml -f events -j
+#                               -> Failed to read input stage:invalid event
+#                                  input: ... (the stage was accepted)
+#   printf 'a: 1\n' | go-yaml -f zzbogus -j
+#                               -> unknown input stage "zzbogus"
+#
+# --help shows only the selector syntax of --plugin, API[=NAME][@VERSION],
+# comma-separated. The APIs are the built-in registrations in plugin.go
+# (alias-data, error-format, loader-limits, merge-key, yaml-parser) plus
+# tab-indent, which cmd/go-yaml registers itself. Implementation names come
+# from the binary at completion time: an unknown implementation makes it print
+# "available: NAME, ..." (about 5 ms), so builds made with
+# `make cli PLUGIN=... PLUGIN-PACKAGE=...` complete their own implementations.
+#
+# Deliberately not completed: the single-dash spellings of the long options
+# (`-yaml`, `-from`) and the double-dash spellings of the short ones (`--y`),
+# which Go's flag package accepts for every flag. Short options never combine
+# (`-yJ` is rejected), so `-s` is not set. Option parsing stops at the first
+# positional, and go-yaml takes at most one input file (`-` reads stdin).
+#
+# -----------------------------------------------------------------------------
+
+_go-yaml__message() {
+  _message "${1:-value}"
+}
+
+_go-yaml__stages() {
+  local -a stages
+  stages=(
+    'token:token stream (go-yaml -t/-T output)'
+    'event:event stream (go-yaml -e/-E output)'
+    'node:node tree (go-yaml -n/-N output)'
+    'yaml:YAML text'
+    't:short for token'
+    'e:short for event'
+    'n:short for node'
+    'y:short for yaml'
+    'tokens:(hidden) alias of token'
+    'events:(hidden) alias of event'
+    'nodes:(hidden) alias of node'
+  )
+  _describe -t input-stages 'input stage' stages
+}
+
+_go-yaml__options() {
+  local -a bools specs
+  local name desc
+  bools=(
+    'compact-seq-indent:count "- " as indentation'
+    'compact:short for compact-seq-indent'
+    'unicode:allow non-ASCII characters in output'
+    'canonical:canonical YAML output format'
+    'explicit-start:always emit the "---" document start marker'
+    'explicit-end:always emit the "..." document end marker'
+    'explicit:both explicit-start and explicit-end'
+    'flow-simple-coll:flow style for simple collections'
+    'unique-keys:detect duplicate mapping keys'
+    'unique:short for unique-keys'
+    'known-fields:strict field checking'
+    'single-document:only process the first document'
+    'single:short for single-document'
+    'all-documents:multi-document mode'
+    'all:short for all-documents'
+    'stream-nodes:enable stream boundary nodes'
+    'stream:short for stream-nodes'
+  )
+  specs=(
+    'v2[preset: v2 defaults (indent 2, no compact-seq-indent)]'
+    'v3[preset: v3 defaults (indent 4, no compact-seq-indent)]'
+    'v4[preset: v4 defaults (indent 2, compact-seq-indent) (default)]'
+    'indent[indentation spaces]:spaces:(2 3 4 5 6 7 8 9)'
+    'line-width[preferred line width, -1 for unlimited]:width'
+    'width[short for line-width]:width'
+    'line-break[line ending]:type:((ln\:LF cr\:CR crln\:CRLF))'
+    'help[(hidden) list the available options and exit]'
+    '\?[(hidden) list the available options and exit]'
+  )
+  for name desc in "${(@s.:.)bools}"; do
+    specs+=(
+      "(no-$name)${name}[$desc]::value:(true false)"
+      "($name)no-${name}[disable: $desc]"
+    )
+  done
+  _values -s , 'option' $specs
+}
+
+_go-yaml__plugins() {
+  local -a apis impls expl
+  local api out
+  apis=(
+    'alias-data:anchor and alias policy (stream anchors, dotted paths)'
+    'error-format:error message formatter (v3 or v4 style)'
+    'loader-limits:nesting depth and alias expansion limits'
+    'merge-key:merge key (<<) handling'
+    'yaml-parser:YAML parser implementation'
+    'tab-indent:tab indentation'
+  )
+  compset -P '*,'
+  if compset -P '(#b)([^=@]##)='; then
+    api=$match[1]
+    if compset -P '*@'; then
+      _go-yaml__message 'implementation version'
+      return
+    fi
+    out=${(M)${(f)"$(_call_program plugin-implementations \
+      "$words[1] --plugin=$api=zz-completion-probe -h </dev/null 2>&1")"}:#*available: *}
+    impls=( ${(s:, :)out##*available: } )
+    (( $#impls )) || impls=( ${${api:#yaml-parser}:-go-yaml} )
+    _wanted plugin-implementations expl "implementation of $api" \
+      compadd -S '' -- $impls
+    return
+  fi
+  if compset -P '(#b)([^=@]##)@'; then
+    _go-yaml__message 'implementation version'
+    return
+  fi
+  _describe -t plugin-apis 'plugin API' apis -S ''
+}
+
+function _go-yaml() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -a modes
+  typeset -A opt_args
+
+  modes=(
+    -y --yaml -Y --YAML -j --json -J --JSON -t --token -T --TOKEN
+    -e --event -E --EVENT -n --node -N --NODE
+  )
+
+  _arguments -C -A '-*' \
+    '(- *)'{-h,--help}'[show help information]' \
+    "($modes)"{-y,--yaml}'[YAML encoding output]' \
+    "($modes --unmarshal)"{-Y,--YAML}'[YAML output with style and comments preserved]' \
+    "($modes)"{-j,--json}'[JSON compact output]' \
+    "($modes)"{-J,--JSON}'[JSON pretty output]' \
+    "($modes)"{-t,--token}'[token output]' \
+    "($modes)"{-T,--TOKEN}'[token output with line info]' \
+    "($modes)"{-e,--event}'[event output]' \
+    "($modes)"{-E,--EVENT}'[event output with line info]' \
+    "($modes)"{-n,--node}'[node representation output]' \
+    "($modes)"{-N,--NODE}'[node output with tag and style for all scalars]' \
+    '(-l --long)'{-l,--long}'[long (block) formatted output]' \
+    '(-f --from)'{-f,--from=}'[force the input stage when auto-detection is ambiguous]:stage:_go-yaml__stages' \
+    '*'{-o,--option=}'[set a formatting or loading option]:option:_go-yaml__options' \
+    '*--plugin=[select plugins with API\[=NAME\]\[@VERSION\] syntax]:plugin spec:_go-yaml__plugins' \
+    '(-Y --YAML)--unmarshal[use the Unmarshal API for input (classic, v3 defaults)]' \
+    '--decode[use the Decode API for input (classic)]' \
+    '--marshal[use the Marshal API for output (classic; needs -y or -Y)]' \
+    '--encode[use the Encode API for output (classic; needs -y or -Y)]' \
+    '(-C --config)'{-C,--config=}'[load options from a YAML config file (replaces embedded defaults)]:config file:_files -g "*.(yaml|yml)(-.)"' \
+    '1:input file (- for stdin):_files' \
+    '*: : _go-yaml__message "no more arguments (only one input file)"' \
+    && ret=0
+
+  return ret
+}
+
+_go-yaml "$@"
+
+# vim: ft=zsh sw=2 ts=2 et

@@ -29,6 +29,7 @@ fork, fix or wrote myself.
 | go-callvis | [github.com/TrueFurby/go-callvis: Visualize call graph of a Go program using dot format.](https://github.com/TrueFurby/go-callvis) |
 | go-langserver | [github.com/sourcegraph/go-langserver: Go language server to add Go support to editors and other tools that use the Language Server Protocol (LSP)](https://github.com/sourcegraph/go-langserver) |
 | go-torch | [github.com/uber/go-torch: Stochastic flame graph profiler for Go programs](https://github.com/uber/go-torch) |
+| go-yaml | [go.yaml.in/yaml/v4/cmd/go-yaml: Inspect how the go.yaml.in/yaml/v4 library tokenizes, parses, loads and dumps YAML](https://github.com/yaml/go-yaml/tree/main/cmd/go-yaml) |
 | goapp |  |
 | gocc | [github.com/goccmack/gocc: Parser / Scanner Generator](https://github.com/goccmack/gocc) |
 | gocode | [github.com/nsf/gocode: An autocompletion daemon for the Go programming language](https://github.com/nsf/gocode) |
