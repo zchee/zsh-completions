@@ -35,7 +35,7 @@
 #
 # https://docs.cloud.google.com/gemini-enterprise-agent-platform/codemender
 #
-# cm (CodeMender, Google DeepMind) version 0.26.0
+# cm (CodeMender, Google DeepMind) version 0.27.0
 #   /opt/local/bin/cm; the CLI is published only as a signed artifact
 #   (artifactregistry cmoc-prod/codemender-cli-production), built from Google's
 #   internal tree, so there is no upstream source repository to read.
@@ -46,7 +46,7 @@
 # itself: symbols are stripped, so the command tree and every flag registration
 # were recovered by parsing the Go pclntab and reading the cobra/pflag call
 # sites in google3/gdm/security/cmoc/client/cmd and main. Every item below was
-# then confirmed against cm 0.26.0 as shipped.
+# then confirmed against cm 0.27.0 as shipped.
 #
 # Items marked "(hidden)" are accepted by cm but never listed by `--help`:
 #
@@ -86,7 +86,7 @@
 #   * --architecture (find, fix, verify), --memory-block-size, --parallel,
 #     --threshold (find)
 #                   present in the binary's constructors but registered behind
-#                   a build-time option that is off in 0.26.0: `cm verify
+#                   a build-time option that is off in 0.27.0: `cm verify
 #                   --architecture=3-1` is even shown in verify's own Examples,
 #                   yet the binary answers "unknown flag: --architecture".
 #                   The binary rules, so they are not completed.
@@ -190,7 +190,7 @@
     fi
   fi
 
-  # The catalog compiled into 0.26.0, for when cm cannot answer.
+  # The catalog compiled into 0.27.0, for when cm cannot answer.
   (( ${#lines} )) || lines=(
     gemini-3.1-pro-preview gemini-3.5-flash gemini-3.7-flash
     'gemini-3.8-flash (default)' gemini-4-argon gemini-4-carbon
@@ -239,15 +239,15 @@
     '(-c --context)'{-c,--context}'=[Additional context to guide the scan agent]:text:' \
     '(--deep --quick --diff)--deep[Exhaustive file-by-file deep scan of all discovered source files (default mode; kept for backwards compatibility)]' \
     '(--deep --quick --diff)--quick[Run a quick single-session scan instead of the default concurrent per-file deep scan]' \
-    '(--deep --quick --diff)--diff=-[Scan modified files and 1-hop impacted callers from git diff (optional target ref, default HEAD)]::ref: _cm__git_refs' \
-    '(--deep-max-turns)--deep-max-turns=[Maximum exploratory tool turns per file in --deep scan (default 5, or $CMOC_DEEP_MAX_TURNS; 0 = unlimited)]:turns:' \
-    '(--deep-workers)--deep-workers=[Maximum concurrent workers for deep scan (1 to 16, default 8)]:workers:(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)' \
+    '(--deep --quick --diff)--diff=-[Scan modified files and 1-hop impacted callers from git diff (optional target ref, e.g. origin/main; default HEAD)]::ref: _cm__git_refs' \
+    '(--deep-max-turns)--deep-max-turns=[Maximum exploratory tool turns per file in --deep scan (default $CMOC_DEEP_MAX_TURNS if set, else 5, or more when only one file is scanned; 0 = unlimited)]:turns:' \
+    '(--deep-workers)--deep-workers=[Maximum concurrent workers for deep scan, reduced while the model is rate-limited (1 to 16, default 8)]:workers:(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)' \
     '(--diff-job-timeout)--diff-job-timeout=[Per-file session timeout for --diff scan (default 10m; scales automatically for large files)]:duration:' \
     '(--diff-max-neighbors)--diff-max-neighbors=[Maximum number of 1-hop neighbor files to inspect (0 for modified files only, default 10)]:count:' \
     '(--diff-workers)--diff-workers=[Number of concurrent workers for --diff scan (1 to 16, default 4)]:workers:(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)' \
     '(--dry-run --validate)--dry-run[Preview discovered codebase architecture and candidate scan scope without starting a scan session (0 tokens)]' \
-    '(--enable-bash)--enable-bash[Enable run_command in the per-file --deep workers (or set CMOC_FIND_ENABLE_BASH=true)]' \
-    '(--fail-on)--fail-on=[Comma-separated severities that make cm find --diff exit with code 1 in CI (default CRITICAL,HIGH)]:severities:_values -s , severity CRITICAL HIGH MEDIUM LOW' \
+    '(--enable-bash)--enable-bash[Enable run_command in the per-file --deep workers (or set CMOC_FIND_ENABLE_BASH=true); --quick, --diff and consensus scans always have it]' \
+    '(--fail-on)--fail-on=[Comma-separated severities that make cm find --diff exit with code 1 in CI, even when the scan stops at its --duration limit (default CRITICAL,HIGH)]:severities:_values -s , severity CRITICAL HIGH MEDIUM LOW' \
     '(--fail-on-truncation)--fail-on-truncation[Fail with a non-zero exit code if 1-hop impact expansion exceeds the candidate cluster cap]' \
     '(--format)--format=[Output format (default table)]:format:((
       table\:"aligned terminal table"
@@ -283,8 +283,8 @@
     '(-c --context)'{-c,--context}'=[Additional context to guide the fix agent]:text:' \
     '(--export)--export=[Export patch from a session ID]: : _cm__sessions' \
     '(--no-cache)--no-cache[Bypass cached patches, always run a fresh fix session]' \
-    '(--no-reset)--no-reset[Skip workspace resets before fixing]' \
-    '(--trust-repo-instructions)--trust-repo-instructions[Load repo-root AGENTS.md into fix context for trusted first-party repositories (or set CM_TRUST_REPO_INSTRUCTIONS=true)]' \
+    '(--no-reset)--no-reset[Skip workspace resets before fixing (on git, model-fallback retries undo only the failed attempt'\''s edits and keep pre-existing uncommitted and untracked files)]' \
+    '(--trust-repo-instructions)--trust-repo-instructions[Load repo-root AGENTS.md into fix context for trusted first-party repositories (or set CM_TRUST_REPO_INSTRUCTIONS=true or security.trust_repo_instructions in config.yaml)]' \
     '*: : _cm__findings'
 }
 
@@ -296,7 +296,7 @@
     '(-y --yes)'{-y,--yes}'[Skip all confirmation prompts (commands and file writes)]' \
     '(-c --context)'{-c,--context}'=[Additional context to guide the verification agent]:text:' \
     '(--no-reset)--no-reset[Suppress all workspace resets during verification]' \
-    '(--skip-exploit-verification)--skip-exploit-verification[Mark high-confidence findings VERIFIED without re-running the exploit script after verification]' \
+    '(--skip-exploit-verification)--skip-exploit-verification[Mark high-confidence findings VERIFIED without re-running the agent'\''s exploit script after verification (the agent still generates and runs an exploit)]' \
     '(--skip-toolchain-check)--skip-toolchain-check[Skip pre-flight toolchain availability check (or set CM_SKIP_TOOLCHAIN_CHECK=1)]' \
     '(--max-turns)--max-turns=[(hidden) Maximum exploratory client tool turns per verification session (0 = unlimited)]:turns:' \
     '1: : _cm__findings'
@@ -495,20 +495,20 @@ function _cm() {
   local -a global_opts
   global_opts=(
     '(--allow-all-commands)--allow-all-commands[Disable command_policy.yaml blocklist enforcement]'
-    '(--allow-all-paths)--allow-all-paths[Disable the allowedRoots workspace path boundary check (combine with --sandbox=false to reach host paths not mounted in exebox)]'
+    '(--allow-all-paths)--allow-all-paths[Disable the allowedRoots workspace path boundary check (combine with --sandbox=false to access host paths not mounted in exebox)]'
     '(--bypass-warning)--bypass-warning[Bypass the warning prompt]'
     '(--compact)--compact[Compact rolling output (tool steps update in-place)]'
     '(--force-model)--force-model[Use --model even if CodeMender does not recommend it for this command, without asking]'
     '(- : *)'{-h,--help}'[Show help for the command]'
-    '(--no-model-fallback)--no-model-fallback[Use only the selected model; do not retry safety blocks on fallback models (or set CM_DISABLE_MODEL_FALLBACK=true)]'
+    '(--no-model-fallback)--no-model-fallback[Use only the selected model; do not retry gemini-4-argon safety blocks on fallback models (or set CM_DISABLE_MODEL_FALLBACK=true)]'
     '(--no-project-config)--no-project-config[Ignore project-scoped .codemender/config.yaml in the target repository (or set CM_IGNORE_PROJECT_CONFIG=true)]'
     '(- : *)--notices[Print third-party open source license notices and exit]'
     '(--plain)--plain[Disable emojis, Unicode glyphs, and terminal colors (or set CM_PLAIN=true)]'
-    '(--sandbox)--sandbox=-[Run commands inside the OS-level sandbox (exebox) (default true)]::enabled:(true false)'
-    '(--team-id)--team-id=[Customer team identifier for telemetry, e.g. "acme-security" (also $CM_TEAM_ID or team_id in config.yaml; max 63 chars)]:team-id:'
+    '(--sandbox)--sandbox=-[Run commands inside the OS-level sandbox (exebox); when false, run_command is not restricted to allowedRoots (default true)]::enabled:(true false)'
+    '(--team-id)--team-id=[Customer team identifier for telemetry, e.g. "acme-security" (also $CM_TEAM_ID or team_id in config.yaml; max 63 chars of A-Za-z0-9._-)]:team-id:'
     '(-v --verbose)'{-v,--verbose}'[Enable verbose debug output]'
     "(--backend)--backend=[(hidden) Internal\: backend transport to use (also \$CM_BACKEND env)]:transport:((iapi\:'interactions API (StartSession + WaitOperation over SSE)' taskapi\:'Vertex Task API bidirectional streaming'))"
-    '(--no-activation-wait)--no-activation-wait[(hidden) If CodeMender is not activated for your account, print the activation link and exit instead of waiting]'
+    '(--no-activation-wait)--no-activation-wait[(hidden) If CodeMender is not activated for your account, print the activation link and exit instead of opening it and waiting for activation (cm never waits outside a terminal)]'
   )
 
   # The root's own --yes. find, fix, verify and `session resume` define a
@@ -527,7 +527,7 @@ function _cm() {
   # Registered together on find, fix, verify and `session resume`.
   local -a exec_limit_opts
   exec_limit_opts=(
-    '(--duration --timeout)--duration=[Maximum wall-clock execution duration, e.g. 15m, 1h (0 = unlimited; or set CM_DURATION)]:duration:'
+    '(--duration --timeout)--duration=[Maximum wall-clock execution duration, e.g. 15m, 1h (0 = unlimited; or set CM_DURATION; set CM_STALL_DETECTION=on to enable stall detection)]:duration:'
     '(--duration --timeout)--timeout=[Alias for --duration]:duration:'
   )
 
@@ -632,9 +632,9 @@ function _cm() {
           _arguments -s -S \
             $global_opts \
             $yes_opt \
-            '(--json)--json[Output structured JSON report]' \
-            '(--strict)--strict[Treat health check warnings (such as skipped project-level IAM checks) as exit code 40 failures]' \
-            '(--timeout)--timeout=[Overall timeout for the health check probe (default 30s)]:duration:' && ret=0
+            '(--json)--json[Output structured JSON report (includes onboarded and activation_url for Task API user callers)]' \
+            '(--strict)--strict[Treat unverified or skipped project-level IAM checks on iapi as exit code 40 failures (no effect on taskapi)]' \
+            '(--timeout)--timeout=[Overall timeout for the health check probe, after CLI startup credential discovery (default 30s)]:duration:' && ret=0
           ;;
         build)
           _arguments -s -S \
@@ -655,7 +655,7 @@ function _cm() {
           _arguments -s -S \
             $global_opts \
             $yes_opt \
-            '(--allow-downgrade)--allow-downgrade[Allow downgrading to an older release or reinstalling a same-version binary]' && ret=0
+            '(--allow-downgrade)--allow-downgrade[Allow downgrading to an older release or reinstalling a same-version binary whose manifest date is not newer]' && ret=0
           ;;
         clean|models)
           _arguments -s -S $global_opts $yes_opt && ret=0
