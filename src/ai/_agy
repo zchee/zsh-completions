@@ -33,11 +33,24 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.5.21 (Google Antigravity CLI)
+# agy 1.5.27 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.5.21 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.5.27 but appear
 # in no `--help` output.
+#
+# 1.5.27 over 1.5.21: a documented `agy usage` subcommand (account quota,
+# with --output-format and its --json shorthand, which cannot be combined),
+# and `none` as a new `--effort` value. Hidden: an `agy server` subcommand
+# for the shared local CLI server (start, status, stop, restart, run, plus a
+# `help` verb), and root `--server` / `--no-server`, which cannot be
+# combined. `agy server` is not in the `--help` subcommand list and is gated
+# on AGY_ENABLE_SHARED_SERVER (1 or true); without it every form answers
+# "the server subcommand is not enabled in this build". With no verb it
+# runs the server in the foreground. Of its verbs only `restart` reads
+# options, `--wait` or `--force` (not both). `server status` takes no
+# `--json`. Left out on purpose: `agentview`, which appears only in
+# reattach hints; `agy help agentview` answers "unknown subcommand".
 #
 # 1.5.21 over 1.5.19: one new verb, `agy conversations compact [id...]`, with
 # --dry-run, --undo, --delete-backups and -y/--yes, all documented. --undo
@@ -56,12 +69,13 @@
 # flags: still accepted so old command lines parse, but ignored. They stay in
 # the hidden set, marked retired, so a later diff does not report them as new.
 #
-# `agy --help` lists all fourteen top-level subcommands and `agy plugin` all
+# `agy --help` lists all fifteen documented top-level subcommands and `agy plugin` all
 # nine of its verbs. The hidden subcommands are:
 #   - `agy remote-control serve`, the foreground daemon that `start` registers
 #     with launchd/systemd. It takes no options of its own (the daemon's
 #     global flags go before `remote-control`) and refuses to run before
 #     sign-in.
+#   - `agy server`, described above, and its `help` verb.
 #   - `help` under `agy mcp`, `agy remote-control` and `agy conversations`,
 #     which prints the same usage text as `-h`.
 # The single hidden subcommand option is `agy plugin import --force`, named
@@ -74,10 +88,10 @@
 # Where `-h`/`--help` is actually accepted differs per subcommand, and agy is
 # unforgiving about it:
 #   - `acp`, `agent`, `agents`, `changelog`, `models`, `install`,
-#     `mic-serve`, every `mcp` and `conversations` verb,
+#     `mic-serve`, `usage`, every `mcp`, `conversations` and `server` verb,
 #     `remote-control start|status|stop` and `plugin validate` accept them.
-#   - `agy plugin`, `agy mcp`, `agy conversations` and `agy remote-control`
-#     accept them as aliases for their usage text.
+#   - `agy plugin`, `agy mcp`, `agy conversations`, `agy remote-control` and
+#     `agy server` accept them as aliases for their usage text.
 #   - `agy update` defines no flags at all and rejects `-h` outright.
 #   - `agy help` reads its first word as a subcommand name, so `-h` comes back
 #     as `unknown subcommand: -h`.
@@ -302,7 +316,9 @@ _agy__top_commands() {
     'plugin:manage plugins (install, uninstall, list, enable, disable)'
     'plugins:alias for plugin'
     'remote-control:manage the remote-control background daemon (start, status, stop)'
+    'server:(hidden) run or manage the shared local CLI server; needs AGY_ENABLE_SHARED_SERVER=1'
     'update:update CLI'
+    'usage:show account quota usage'
   )
   _describe -t commands 'agy command' commands
 }
@@ -359,6 +375,19 @@ _agy__conversations_commands() {
   _describe -t conversations-commands 'conversations command' commands
 }
 
+_agy__server_commands() {
+  local -a commands
+  commands=(
+    'help:(hidden) show server usage'
+    'restart:safely restart the server (warns and lists active turns)'
+    'run:run the shared local CLI server in the foreground (default)'
+    'start:start the shared local CLI server in the background'
+    "status:show the shared local CLI server's status, skew and active turns"
+    'stop:stop the running shared local CLI server'
+  )
+  _describe -t server-commands 'server command' commands
+}
+
 _agy__plugin_import_sources() {
   local -a sources
   sources=(
@@ -398,7 +427,7 @@ _agy__top_option_specs() {
     '(-r --resume --conversation)'{-r,--resume,--conversation}'=[resume a previous conversation by ID]:conversation:_agy__conversations'
     '--dangerously-skip-permissions[auto-approve all tool permission requests without prompting]'
     '--disable-slash-commands[disable slash command and skill expansion in print mode]'
-    '--effort=[reasoning effort for the current CLI session]:effort:(low medium high xhigh max)'
+    '--effort=[reasoning effort for the current CLI session]:effort:(none low medium high xhigh max)'
     '--input-format=[input format for print mode; stream-json reads NDJSON from stdin and requires --output-format stream-json]:format:(text stream-json)'
     '--json-schema=[JSON schema string or path to a schema file enforcing structured output]:schema:_files'
     '--log-file=[override CLI log file path]:path:_files'
@@ -422,6 +451,10 @@ _agy__top_option_specs() {
     '--hub-port=[(hidden) port for the hub web UI, 0 selects the default]:port: _agy__message "port number"'
     '--remote-control-name=[(hidden) instance name for remote control mode]:name: _agy__message "instance name"'
     '--enable_product_api[(hidden) serve the Product API]'
+
+    # --- hidden: shared local CLI server (needs AGY_ENABLE_SHARED_SERVER=1) --
+    '(--no-server)--server[(hidden) attach to a running shared CLI server, fail if none is running]'
+    '(--server)--no-server[(hidden) run with an embedded language server instead of a shared server]'
 
     # --- hidden: stripped from --help in external builds -------------------
     '--app_data_dir=[(hidden) path where application data is stored, relative to the Gemini dir]:directory:_files -/'
@@ -674,6 +707,57 @@ _agy__complete_remote_control() {
   esac
 }
 
+# Only reachable with AGY_ENABLE_SHARED_SERVER=1. Without a verb, `agy server`
+# runs the server in the foreground and reads the same flags as `run`.
+_agy__complete_server() {
+  local curcontext="$curcontext" state line
+  local -a specs
+  typeset -A opt_args
+
+  _agy__help_flags
+  specs=("${reply[@]}")
+
+  _arguments -C -s \
+    ${specs[@]} \
+    '1:server command:->command' \
+    '*::server argument:->args'
+
+  case $state in
+    command)
+      _agy__server_commands
+      return
+      ;;
+  esac
+
+  curcontext="${curcontext%:*:*}:agy-server-$words[1]:"
+
+  case $words[1] in
+    restart)
+      _arguments -s \
+        '(--wait)--force[restart immediately without prompting even if conversations are active]' \
+        '(--force)--wait[wait until all active conversations finish before restarting]' \
+        ${specs[@]}
+      ;;
+    start|status|stop|run)
+      _arguments -s ${specs[@]}
+      ;;
+    help)
+      _agy__message "agy server help takes no options or arguments"
+      ;;
+  esac
+}
+
+_agy__complete_usage() {
+  local -a specs
+  _agy__help_flags
+  specs=("${reply[@]}")
+
+  _arguments -s \
+    '(--output-format)--json[shorthand for --output-format json]' \
+    '(--json)--output-format=[output format]:format:(text json stream-json)' \
+    ${specs[@]}
+}
+
 # `agy acp` parses its own flag set; the root flags are all rejected after
 # `acp`, so none of them are offered here.
 _agy__complete_acp() {
@@ -818,6 +902,12 @@ function _agy() {
           ;;
         remote-control)
           _agy__complete_remote_control
+          ;;
+        server)
+          _agy__complete_server
+          ;;
+        usage)
+          _agy__complete_usage
           ;;
       esac
       ;;
