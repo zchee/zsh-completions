@@ -1,0 +1,283 @@
+#compdef safeagents
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://github.com/huggingface/safeagents
+#
+# safeagents 0.0.1 (git fbc06c774bc22c8f0cc2abd463bc07ecda9cd6cc, the
+# upstream HEAD; installed with `uv tool install` from the git repository,
+# which has no tags). The CLI has no --version.
+#
+# A Python argparse CLI. main() in safeagents/cli.py reads argv[0] before any
+# parser exists: `start`, `ls` and `stop` (runs.py) parse argv by hand,
+# `inspect` (cli.py), `scrub` and `publish` (scrub.py) build their own
+# parsers, and every other argv goes to the proxy parser
+# `safeagents [options] URL [PORT_OR_ADDRESS]`. A subcommand is therefore
+# recognised only as the first word: `safeagents --log-only inspect` proxies
+# to an upstream named "inspect".
+#
+# `start URL [PORT_OR_ADDRESS] [proxy options]` forwards the proxy options to
+# a background `safeagents URL ...`, but only after URL, and PORT_OR_ADDRESS
+# only directly after URL (runs.py takes it only when the word after URL
+# does not start with "-"). `start` honours -h/--help only as its first
+# word; later it is forwarded and ends up in the run log.
+#
+# Nothing is hidden: every registered option appears in its parser's
+# --help. The root usage line omits the six subcommands, but the root
+# description names all of them. Each option was confirmed against the
+# installed binary by appending a stray `extra` positional, which makes
+# argparse report "unrecognized arguments" before anything runs; the report
+# lists only `extra` when the candidate parsed. The sentinel
+# --zz-definitely-not-a-flag, --version, `scrub --dry-run` and
+# `publish --out` were rejected as controls.
+#
+# Left out on purpose:
+#   prefix abbreviations   argparse's allow_abbrev accepts any unambiguous
+#                          prefix (`--log` for --log-only); the full names
+#                          cover them.
+#   MODULE in MODULE:FACTORY
+#                          --plugin and --sink also take an importable
+#                          module name; only FILE.py and hf:// are completed.
+#
+# Dynamic values, both through `_call_program` (about 0.15 s each, read live):
+#   stop ID      `safeagents ls`, called only when ~/.safeagents/run exists,
+#                because `ls` creates that directory (it also forgets the
+#                records of proxies that died, as it does when run by hand)
+#   inspect N    `safeagents inspect [--journal PATH]`
+#
+# -----------------------------------------------------------------------------
+
+function _safeagents() {
+  local curcontext=$curcontext state state_descr line ret=1
+  typeset -A opt_args
+
+  # Kept before the subcommand dispatch shifts $words, for _call_program.
+  local safeagents_cmd=${words[1]}
+
+  # Options of the proxy parser, shared by the root and by `start`.
+  local -a proxy_opts
+  proxy_opts=(
+    '*--allow-host=[host calls may reach (repeatable)]:host:_hosts'
+    '--log-only[report flagged calls without changing responses]'
+    "--no-scan[turn atif-scan's checks off]"
+    "--no-self-protection[don't block calls the agent makes against the proxy itself (stop/kill, journal, base URL)]"
+    '*--plugin=[atif-scan checks to add (MODULE:FACTORY, FILE.py:FACTORY or hf://OWNER/REPO)]:check: _safeagents__check_spec hub'
+    '--block-severity=[block atif-scan findings at or above this outright; milder ones go to the judge (default high)]:severity:(low medium high critical)'
+    '(--no-journal)--journal=[file keeping every call that was not simply passed (default ~/.safeagents/calls.jsonl)]:journal file:_files'
+    '(--journal)--no-journal[disable the local journal; configured sinks still receive observations]'
+    '*--sink=[trusted callback for non-passed observations (MODULE:FACTORY or FILE.py:FACTORY)]:sink: _safeagents__check_spec'
+    '--judge-url=[OpenAI-compatible base URL of the decision model]:url:_urls'
+    '--judge-model=[model name sent to the judge (default judge)]:model:'
+    '--judge-timeout=[seconds to wait for the decision model (default 30)]:seconds:'
+    '--judge-fail-closed[block suspicious calls when the judge fails]'
+  )
+
+  # Options shared by `scrub` and `publish`.
+  local -a scrub_opts
+  scrub_opts=(
+    '(- *)'{-h,--help}'[show help message and exit]'
+    '*--redact=[a value to mask everywhere (repeatable)]:value:'
+    "--no-env[don't look for this machine's environment secrets in the files]"
+    '--no-pii[only credentials: keep emails, home paths and IPs]'
+    '*:trajectory file or directory:_files'
+  )
+
+  if (( CURRENT > 2 )) && [[ ${words[2]} == (start|ls|stop|inspect|scrub|publish) ]]; then
+    local cmd=${words[2]}
+    shift words
+    (( CURRENT-- ))
+    curcontext=${curcontext%:*:*}:safeagents-${cmd}:
+    _safeagents__${cmd}
+    return
+  fi
+
+  _arguments -C \
+    '(- : *)'{-h,--help}'[show help message and exit]' \
+    $proxy_opts \
+    '1: :->first' \
+    '2:: : _safeagents__listen' && ret=0
+
+  case $state in
+    (first)
+      # A subcommand counts only as the very first word.
+      if (( CURRENT == 2 )); then
+        local -a subcommands
+        subcommands=(
+          'start:start a proxy in the background'
+          'ls:list the proxies running in the background'
+          'stop:stop a proxy started with `safeagents start`'
+          'inspect:show the tool calls safeagents kept, or one in full'
+          'scrub:find and redact sensitive information in agent trajectories'
+          'publish:redact trajectories and upload them to a Hugging Face dataset'
+        )
+        _describe -t commands 'safeagents subcommand' subcommands && ret=0
+      fi
+      _urls && ret=0
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_safeagents__listen] )) ||
+_safeagents__listen() {
+  # An option being typed in this slot is not an address.
+  [[ $PREFIX == -* ]] && return 1
+  _message -e listen-addresses 'port or host:port to listen on (default 127.0.0.1:8787)'
+}
+
+# FILE.py:FACTORY for --plugin and --sink; with "hub", also hf:// for --plugin.
+(( $+functions[_safeagents__check_spec] )) ||
+_safeagents__check_spec() {
+  if [[ $1 == hub && $PREFIX == hf://* ]]; then
+    _message -e hub-files 'hf://[TYPE/]OWNER/REPO[@REV][/FILE][:FACTORY]'
+    return 1
+  fi
+  if [[ $PREFIX == *:* ]]; then
+    _message -e factories 'factory function'
+    return 1
+  fi
+  local -a alts
+  alts=('files:Python file:_files -qS: -g "*.py(-.)"')
+  [[ $1 == hub ]] && alts+=('hub:Hugging Face Hub file:compadd -S "" hf://')
+  _alternative $alts
+}
+
+(( $+functions[_safeagents__start] )) ||
+_safeagents__start() {
+  if (( CURRENT == 2 )); then
+    _arguments \
+      '(- :)'{-h,--help}'[show usage]' \
+      '1:upstream model server URL:_urls'
+    return
+  fi
+  local -a specs
+  specs=($proxy_opts '1:upstream model server URL:_urls')
+  # PORT_OR_ADDRESS is taken only from the word right after URL.
+  if [[ ${words[3]} != -* ]]; then
+    specs+=('2:: : _safeagents__listen')
+  fi
+  _arguments $specs
+}
+
+(( $+functions[_safeagents__ls] )) ||
+_safeagents__ls() {
+  _message 'no arguments'
+}
+
+(( $+functions[_safeagents__stop] )) ||
+_safeagents__stop() {
+  if (( CURRENT == 2 )); then
+    _safeagents__proxies
+  else
+    _message 'no more arguments'
+  fi
+}
+
+(( $+functions[_safeagents__inspect] )) ||
+_safeagents__inspect() {
+  _arguments \
+    '(- *)'{-h,--help}'[show help message and exit]' \
+    '--journal=[journal to read (default ~/.safeagents/calls.jsonl)]:journal file:_files' \
+    '1::call number: _safeagents__calls'
+}
+
+(( $+functions[_safeagents__scrub] )) ||
+_safeagents__scrub() {
+  _arguments \
+    '--out=[write redacted copies here]:output directory:_directories' \
+    '--show[show each distinct redacted value once, with a count and an example]' \
+    '--show-all[show every redaction in context, file by file]' \
+    '--reveal[with --show or --show-all, print values in full]' \
+    $scrub_opts
+}
+
+(( $+functions[_safeagents__publish] )) ||
+_safeagents__publish() {
+  _arguments \
+    '--repo=[dataset to upload to (required)]:dataset (NAMESPACE/NAME):' \
+    '--path-in-repo=[folder in the dataset (default root)]:folder:' \
+    "--public[create the dataset public if it doesn't exist (default private)]" \
+    '--dry-run[redact and report, upload nothing]' \
+    '(-y --yes)'{-y,--yes}'[upload without asking]' \
+    $scrub_opts
+}
+
+# Proxies started with `safeagents start` that are still running.
+(( $+functions[_safeagents__proxies] )) ||
+_safeagents__proxies() {
+  setopt localoptions extendedglob
+  # `safeagents ls` creates the run directory; without one nothing is running.
+  if [[ ! -d $HOME/.safeagents/run ]]; then
+    _message -e proxies 'proxy number (none running)'
+    return 1
+  fi
+  local line
+  local -a proxies match mbegin mend
+  for line in ${(f)"$(_call_program proxies $safeagents_cmd ls 2>/dev/null)"}; do
+    # "N   pid PID     http://LISTEN -> UPSTREAM  started TIME  OPTIONS"
+    [[ $line == (#b)([0-9]##)[[:space:]]##pid[[:space:]]##([0-9]##)[[:space:]]##(*) ]] || continue
+    proxies+=("${match[1]}:${(j: :)${(s: :)match[3]}} (pid ${match[2]})")
+  done
+  if (( ! $#proxies )); then
+    _message -e proxies 'proxy number (none running)'
+    return 1
+  fi
+  _describe -V -t proxies 'running proxy' proxies
+}
+
+# Call numbers in the journal named by --journal, or the default one.
+(( $+functions[_safeagents__calls] )) ||
+_safeagents__calls() {
+  setopt localoptions extendedglob
+  local journal=${opt_args[--journal]}
+  local -a jargs
+  [[ -n $journal ]] && jargs=("--journal=${(q)${journal/#\~/$HOME}}")
+  local line
+  local -a calls match mbegin mend
+  for line in ${(f)"$(_call_program calls $safeagents_cmd inspect $jargs 2>/dev/null)"}; do
+    # "#N    TIME  VERDICT  TOOL  SUMMARY  WHY"
+    [[ $line == (#b)\#([0-9]##)[[:space:]]##(*) ]] || continue
+    calls+=("${match[1]}:${(j: :)${(s: :)match[2]}}")
+  done
+  if (( ! $#calls )); then
+    _message -e calls 'call number (none recorded)'
+    return 1
+  fi
+  _describe -V -t calls 'recorded call' calls
+}
+
+_safeagents "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
