@@ -33,11 +33,18 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.5.27 (Google Antigravity CLI)
+# agy 1.5.30 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.5.27 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.5.30 but appear
 # in no `--help` output.
+#
+# 1.5.30 over 1.5.27: two documented subcommands, `agy login` (with
+# --no-browser and --status) and `agy logout` (only -h/--help). Two hidden
+# root flags: `--disable-memory` (turn agent memory off for the session) and
+# `--enable_cli_builtin_browser` (run the built-in browser subagent on a
+# headless Chrome, Linux only), both booleans. `agy server` now carries a
+# description in the subcommand table but is still left out of `--help`.
 #
 # 1.5.27 over 1.5.21: a documented `agy usage` subcommand (account quota,
 # with --output-format and its --json shorthand, which cannot be combined),
@@ -69,7 +76,7 @@
 # flags: still accepted so old command lines parse, but ignored. They stay in
 # the hidden set, marked retired, so a later diff does not report them as new.
 #
-# `agy --help` lists all fifteen documented top-level subcommands and `agy plugin` all
+# `agy --help` lists all seventeen documented top-level subcommands and `agy plugin` all
 # nine of its verbs. The hidden subcommands are:
 #   - `agy remote-control serve`, the foreground daemon that `start` registers
 #     with launchd/systemd. It takes no options of its own (the daemon's
@@ -87,8 +94,9 @@
 #
 # Where `-h`/`--help` is actually accepted differs per subcommand, and agy is
 # unforgiving about it:
-#   - `acp`, `agent`, `agents`, `changelog`, `models`, `install`,
-#     `mic-serve`, `usage`, every `mcp`, `conversations` and `server` verb,
+#   - `acp`, `agent`, `agents`, `changelog`, `models`, `install`, `login`,
+#     `logout`, `mic-serve`, `usage`, every `mcp`, `conversations` and
+#     `server` verb,
 #     `remote-control start|status|stop` and `plugin validate` accept them.
 #   - `agy plugin`, `agy mcp`, `agy conversations`, `agy remote-control` and
 #     `agy server` accept them as aliases for their usage text.
@@ -162,8 +170,9 @@ _agy__state_args() {
   [[ -n ${value} ]] && reply+=( "--app_data_dir=${(q)value}" )
 }
 
-# `agy models` reaches the network and takes a few seconds, so its result is
-# kept in a small on-disk cache. Tune the lifetime (seconds) with
+# `agy models` reaches the network (about 23 s in 1.5.30, which fetches the
+# live model catalog), so its result is kept in a small on-disk cache and the
+# slow fetch happens once per lifetime. Tune the lifetime (seconds) with
 #   zstyle ':completion:*:*:agy:*' agy-models-ttl 3600
 # and force a refresh by removing the cache file.
 #
@@ -310,12 +319,14 @@ _agy__top_commands() {
     'conversations:manage saved conversations (list, clean, compact)'
     'help:show help for subcommands'
     'install:configure environment paths and shell settings'
+    'login:sign in to your account'
+    'logout:sign out and clear saved credentials'
     'mcp:manage MCP servers (add, remove, list, enable, disable)'
     'mic-serve:serve this machine microphone to a CLI on another host'
     'models:list available models'
     'plugin:manage plugins (install, uninstall, list, enable, disable)'
     'plugins:alias for plugin'
-    'remote-control:manage the remote-control background daemon (start, status, stop)'
+    'remote-control:connect this machine to web/mobile Remote Control (start, status, stop)'
     'server:(hidden) run or manage the shared local CLI server; needs AGY_ENABLE_SHARED_SERVER=1'
     'update:update CLI'
     'usage:show account quota usage'
@@ -452,6 +463,10 @@ _agy__top_option_specs() {
     '--remote-control-name=[(hidden) instance name for remote control mode]:name: _agy__message "instance name"'
     '--enable_product_api[(hidden) serve the Product API]'
 
+    # --- hidden: session features -------------------------------------------
+    '--disable-memory[(hidden) disable agent memory for this session]'
+    '--enable_cli_builtin_browser[(hidden) run the built-in browser subagent on a headless Chrome (Linux only)]'
+
     # --- hidden: shared local CLI server (needs AGY_ENABLE_SHARED_SERVER=1) --
     '(--no-server)--server[(hidden) attach to a running shared CLI server, fail if none is running]'
     '(--server)--no-server[(hidden) run with an embedded language server instead of a shared server]'
@@ -522,6 +537,17 @@ _agy__complete_install() {
     '--dir=[custom directory target to configure PATH for]:directory:_files -/' \
     '--skip-aliases[bypass shell profile alias purging]' \
     '--skip-path[bypass shell profile PATH appending]' \
+    ${specs[@]}
+}
+
+_agy__complete_login() {
+  local -a specs
+  _agy__help_flags
+  specs=("${reply[@]}")
+
+  _arguments -s \
+    '--no-browser[print the sign-in URL and paste the authorization code instead of opening a browser]' \
+    '(- *)--status[check authentication status and exit (0 if signed in, 1 otherwise)]' \
     ${specs[@]}
 }
 
@@ -879,7 +905,7 @@ function _agy() {
         conversations)
           _agy__complete_conversations
           ;;
-        agent|agents|changelog|models)
+        agent|agents|changelog|logout|models)
           _agy__complete_help_only_leaf
           ;;
         update)
@@ -890,6 +916,9 @@ function _agy() {
           ;;
         install)
           _agy__complete_install
+          ;;
+        login)
+          _agy__complete_login
           ;;
         mcp)
           _agy__complete_mcp
