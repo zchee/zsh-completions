@@ -1,4 +1,4 @@
-#compdef grok
+#compdef grok gork
 
 # -----------------------------------------------------------------------------
 #
@@ -35,9 +35,13 @@
 #
 # https://github.com/xai-org/grok-build
 #
-# grok 1.0.100 (a43f92cc35ed) [alpha] (Grok Build TUI)
+# grok 1.0.113 (73cb19915d32) [alpha] (Grok Build TUI)
 #
-# Base: `grok completions zsh` from the 1.0.100 binary. Its shipped output
+# Also bound to `gork`: the installer puts grok, gork and agent in
+# ~/.grok/bin as links to one binary, and `completions --name` takes
+# grok|gork only. `agent` is left unbound, being a generic command name.
+#
+# Base: `grok completions zsh` from the 1.0.113 binary. Its shipped output
 # already works around the optional root `[PROMPT]` positional making
 # subcommand dispatch read the wrong word and break `grok worktree <TAB>` —
 # do not re-fix it.
@@ -50,7 +54,9 @@
 #      so they were already completable but unlabelled; here they are labelled.
 #      Every scope also carries six hidden global flags: --api-key
 #      --auth-token --disable-indexing --min-version --show-thinking
-#      --statsig-overrides. Beyond those:
+#      --statsig-overrides. The worker and leader worker paths document
+#      their own --api-key, so only the other five are hidden there.
+#      Beyond those:
 #      * root:
 #          --auto-review --background --background-shell-timeout
 #          --background-wait-timeout --client-identifier --cloud
@@ -73,6 +79,8 @@
 #          --cursor-worker-pool --cursor-worker-pool-name
 #          --cursor-worker-run-mcp-servers --cursor-worker-single-use
 #          --cursor-worker-sync-dashboard-secrets --cursor-worker-wait
+#      * completions:
+#          --name
 #      * leader worker, leader worker start, leader worker stop,
 #        leader worker status, leader worker list, leader worker controller,
 #        worker, worker start, worker stop, worker status, worker list,
@@ -100,7 +108,7 @@
 #          --trust-folder (--trust), --worktree-base (--worktree-ref),
 #          --new-session-id (--session-id), --disable-auto-update
 #          (--no-auto-update), --single-turn (--no-wait-for-background),
-#          -V (-v)
+#          --workspace (--cwd), -V (-v)
 #        * every scope: --approve-mcps, --skip-worktree-setup and
 #          --warm-request-context (--disable-indexing)
 #        * agent: --yolo; login: --oidc (--oauth); clone: --bind-ignored
@@ -109,7 +117,9 @@
 #
 # Scope is not uniform, and grok enforces it. `grok agent` accepts --yolo but
 # rejects --dangerously-skip-permissions; --disable-auto-update exists only
-# at the root, not on `grok agent leader`; --trust-folder is not an alias of
+# at the root, not on `grok agent leader`; --workspace is an alias of the root
+# --cwd only, not of the `workspace start`/`restart` --cwd, and is a different
+# word from the hidden `workspace` command; --trust-folder is not an alias of
 # `plugin install --trust`, a different flag. --leader / --no-leader are
 # hidden at the root but documented on `grok agent`.
 #
@@ -117,18 +127,18 @@
 # The alias name itself carries two of them, so the spelling on the command
 # line grows two more; the two-hyphen form is rejected.
 #
-# Changed since 1.0.16: `share` is gone; --memory-flush and --no-memory are
-# documented now; --system-prompt is a documented flag of its own (a file or
-# the text), no longer an alias of --system-prompt-override; and
-# --disallowed-tools is a documented flag that removes built-in tools, not
-# an alias of --deny.
+# Changed since 1.0.100: a documented root --fork (fork a session into a new
+# one, the same as --resume <SESSION> --fork-session); -r/--resume and
+# -c/--continue no longer exclude each other; a new hidden alias --workspace
+# for the root --cwd; and a new hidden `completions --name` (grok|gork) that
+# picks the command name the generated script completes.
 #
 # Visible aliases (`v`, `disk-usage`, `worktree ls`, `plugin rm`/`remove`,
 # `--effort`, `--ref`, `login --device-code` and the rest) appear in a
 # trailing "[aliases: ...]" note in `--help` and are emitted by the generated
 # script, so they are completable without being hidden.
 #
-# Every item was verified against grok 1.0.100 as shipped.
+# Every item was verified against grok 1.0.113 as shipped.
 #
 # -----------------------------------------------------------------------------
 
@@ -148,7 +158,8 @@ _grok() {
     local context curcontext="$curcontext" state line
     _arguments "${_arguments_options[@]}" : \
 '--cwd=[Working directory]:CWD:_files' \
-'(-r --resume --load -c --continue)*--add-dir=[Also work in this folder, in addition to the working directory (repeatable)]:DIR:_files -/' \
+'--workspace=[(hidden alias for --cwd) Working directory]:CWD:_files' \
+'(-r --resume --fork -c --continue --load)*--add-dir=[Also work in this folder, in addition to the working directory (repeatable)]:DIR:_files -/' \
 '--leader-socket=[Use a custom leader socket path instead of the default \`~/.grok/leader.sock\`]:PATH:_files' \
 '--debug-file=[Write debug logs to FILE]:FILE:_files' \
 '*--allow=[Permission allow rule (compat aliases\: --allowedTools, --allowed-tools)]:RULE:_default' \
@@ -177,8 +188,9 @@ stream-json\:"NDJSON events\: \`system\`, \`user\`, \`assistant\`, \`thinking\`,
 '--compaction-detail=[(hidden) Segments verbatim detail \[none|minimal|balanced|verbose\] (default \`verbose\`). Only affects \`--compaction-mode segments\`. Sets \`GROK_COMPACTION_DETAIL\`]:DETAIL:_default' \
 '--system-prompt-override=[Override the agent'\''s system prompt]:PROMPT:_default' \
 '(--system-prompt-override)--system-prompt-file=[Override the agent'\''s system prompt with the text of a file]:PATH:_files' \
-'(-c --continue)-r+[Resume a session by ID or title, or the most recent if omitted]::SESSION_ID_OR_TITLE:_default' \
-'(-c --continue)--resume=[Resume a session by ID or title, or the most recent if omitted]::SESSION_ID_OR_TITLE:_default' \
+'(--load --fork-session)--fork=[Fork a session by ID or title into a new session, or the most recent if omitted]::SESSION_ID_OR_TITLE:_default' \
+'-r+[Resume a session by ID or title, or the most recent if omitted]::SESSION_ID_OR_TITLE:_default' \
+'--resume=[Resume a session by ID or title, or the most recent if omitted]::SESSION_ID_OR_TITLE:_default' \
 '(-c --continue)--load=[(hidden) Resume a previous session by session ID (alias for --resume)]:SESSION_ID:_default' \
 '-s+[Use a specific session UUID for a new conversation]:SESSION_ID:_default' \
 '--session-id=[Use a specific session UUID for a new conversation]:SESSION_ID:_default' \
@@ -225,8 +237,8 @@ plan\:"Parsing turns this into \`--permission-mode plan\`"))' \
 '--trust-folder[(hidden alias for --trust) Trust this folder and persist the decision to the trust store]' \
 '--verbatim[Send the prompt exactly as given]' \
 '--include-partial-messages[Emit incremental text and thinking deltas alongside whole messages]' \
-'(-r --resume --load)-c[Continue the most recent session for the current working directory]' \
-'(-r --resume --load)--continue[Continue the most recent session for the current working directory]' \
+'(--load)-c[Continue the most recent session for the current working directory]' \
+'(--load)--continue[Continue the most recent session for the current working directory]' \
 '--fork-session[When resuming, create a new session ID instead of reusing the original]' \
 '--restore-code[Restore the original session'\''s repository snapshot when resuming]' \
 '--no-plan[Disable plan mode]' \
@@ -2149,7 +2161,7 @@ _arguments "${_arguments_options[@]}" : \
 _arguments "${_arguments_options[@]}" : \
 '--version=[Install a specific version (e.g. 0.1.150 or 0.1.151-alpha.2)]:VERSION:_default' \
 '(--alpha --stable --enterprise)--channel=[(hidden) Switch to a custom channel config defines]:NAME:_default' \
-'--trigger=[(hidden) Internal\: what spawned this \`grok update\` (\`user_command\`, \`auto_background\`, \`leader_converge\`). Hidden]:TRIGGER:_default' \
+'--trigger=[(hidden) Internal\: what spawned this \`grok update\` (\`user_command\`, \`auto_background\`, \`leader_converge\`).]:TRIGGER:_default' \
 '--leader-socket=[Use a custom leader socket path instead of the default \`~/.grok/leader.sock\`]:PATH:_files' \
 '--debug-file=[Write debug logs to FILE]:FILE:_files' \
 '--api-key=[(hidden) \`CURSOR_API_KEY\` for this run. Prefer the variable\: other local users can read a flag'\''s value in the process list]:KEY:_default' \
@@ -2215,6 +2227,7 @@ _arguments "${_arguments_options[@]}" : \
 ;;
 (completions)
 _arguments "${_arguments_options[@]}" : \
+'--name=[(hidden) Internal\: the command the script completes.]:NAME:(grok gork)' \
 '--leader-socket=[Use a custom leader socket path instead of the default \`~/.grok/leader.sock\`]:PATH:_files' \
 '--debug-file=[Write debug logs to FILE]:FILE:_files' \
 '--api-key=[(hidden) \`CURSOR_API_KEY\` for this run. Prefer the variable\: other local users can read a flag'\''s value in the process list]:KEY:_default' \
