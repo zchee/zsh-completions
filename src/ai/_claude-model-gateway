@@ -1,0 +1,308 @@
+#compdef claude-model-gateway model-gateway
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://github.com/zchee/claude-model-gateway (commit fff285f, 2026-12-14)
+#
+# claude-model-gateway 0.57.0 (`version`; set through -ldflags, the module
+# version is a pseudo-version; plugin/.claude-plugin/plugin.json is 0.57.0)
+#
+# Derived from internal/cli/root.go (sourceCommands, newRoot) and the
+# packages it dispatches to, at that commit, and checked against the binary
+# installed at ~/.claude/claude-model-gateway/bin/claude-model-gateway.
+# `--help` is a hand-written usage text (internal/cli/argscan/usage.go), not
+# Cobra's help.
+#
+# Every source command sets DisableFlagParsing and reads its own tokens:
+#   * setup, login, ensure, catalog, env look for exact tokens and ignore
+#     anything else, so `--flag=value` and bundling do not exist;
+#   * pin and context-window read option/value pairs two words at a time and
+#     never split on `=`: `pin --opus ID` works, `pin --opus=ID` is refused;
+#   * models takes one provider, positional or as --provider[=]NAME.
+# A command never reads -h/--help: the root prints its usage (exit 1) for any
+# unregistered first word, `help` included, because the registration check
+# runs before Cobra adds its help command. Only `version` and `completions`
+# keep Cobra's own -h/--help. `cmd --help` on a source command RUNS the
+# command, so it is no way to read a command's options.
+#
+# Oracles used: `__complete <name> ''` prints "unable to find a command" only
+# for an unregistered command (control: zzbogus); models, pin and
+# context-window name an unknown option in their usage error (control:
+# --zz-definitely-not-a-flag) and reject a bad value of a registered one with
+# a different message, before touching any file.
+#
+# Items marked "(hidden)" are accepted but absent from the usage text:
+#   * commands:  version, completions <bash|zsh|fish|powershell> (both
+#                registered outside the source command list, which the
+#                usage text mirrors); hook session-start, readiness-gate
+#                (reads a hook event on stdin), serve-worker (Hidden: true);
+#                shadow preflight|report, dispatched before Cobra and only
+#                when MODEL_GATEWAY_SHADOW=1 (otherwise "shadow mode is not
+#                enabled")
+#   * setup:     --preserve-wiring (source only: setup ignores unknown tokens,
+#                so no oracle can tell, and running it downloads a binary)
+#   * models:    --json (routes log lines to stderr); the --provider=NAME
+#                spelling is folded into the documented --provider spec,
+#                which stays unmarked
+# serve-shim is listed in the usage text and stays unmarked.
+#
+# Left out on purpose; do not re-add them as "missing" on the next bump:
+#   * migrate [--start|--keep-stopped|--rollback] [--sessions-closed]:
+#     registered and hidden, but every valid invocation exits 1 with
+#     "migration is unavailable; keep using the Node plugin".
+#   * env --mode, env --show-mode: registered, always exit 2 "was removed".
+#   * context-window --claude-compact-at: rejected as unsupported.
+#   * __complete, __completeNoDesc: Cobra's completion protocol; this file
+#     uses `__complete models ''` as the provider source instead.
+#
+# Values: providers come from `__complete models ''` (about 12 ms, no
+# network; override with `zstyle ':completion:*:providers' command ...`),
+# falling back to the source's knownProviders list. Pin ids are read with jq
+# from the state directory ($MODEL_GATEWAY_STATE_DIR, else
+# ~/.claude/claude-model-gateway): anthropic-models.json for the alias's own
+# model line, catalog.json for every gateway row. Without jq or those files
+# only `default` is offered.
+
+function _claude-model-gateway() {
+  local curcontext=$curcontext state state_descr line ret=1
+  typeset -A opt_args
+  local _cmg_cmd=$words[1]
+
+  _arguments -C \
+    '1: :->command' \
+    '*::arg:->args' \
+    && ret=0
+
+  case $state in
+    command)
+      local -a commands=(
+        'setup:download the claude-code-proxy binary into the state directory'
+        'login:run the ChatGPT OAuth flow'
+        'start:start the proxy and shim (detached)'
+        'stop:stop the proxy and shim'
+        'ensure:maintain installed wiring and start unless intentionally stopped'
+        'recover:restore readiness without settings, pin or cache maintenance'
+        'status:show what is running'
+        'models:show the model list the shim advertises to Claude Code'
+        'catalog:print the sidequest-readable model catalog'
+        'pin:show pin sources or persist a model pin override'
+        'context-window:show or persist the context window per backend'
+        'env:print the Claude Code env block, or merge/remove wiring'
+        'doctor:full health check, catalog age, pin sources and newest ids'
+        'serve-shim:(internal) run the router in the foreground'
+        'version:(hidden) print the build version'
+        'completions:(hidden) generate shell completions'
+        'hook:(hidden) run internal Claude Code hook handlers'
+        'readiness-gate:(hidden) check readiness for a hook event read on stdin'
+        'serve-worker:(hidden) run the request worker in the foreground'
+        'shadow:(hidden) shadow-mode preflight or report; needs MODEL_GATEWAY_SHADOW=1'
+      )
+      _describe -t commands 'claude-model-gateway command' commands && ret=0
+      ;;
+
+    args)
+      curcontext=${curcontext%:*:*}:claude-model-gateway-$words[1]:
+      case $words[1] in
+        setup)
+          _arguments \
+            '--preserve-wiring[(hidden) update only: leave wiring as recorded, wire no directory, keep an intentional stop]' \
+            && ret=0
+          ;;
+        login)
+          _arguments \
+            '--device[use the headless device-code flow]' \
+            && ret=0
+          ;;
+        ensure)
+          _arguments \
+            '--quiet[print nothing on success]' \
+            && ret=0
+          ;;
+        models)
+          _arguments \
+            '(1)--provider=[filter models by provider]: : _claude-model-gateway__providers' \
+            '--json[(hidden) route log lines to stderr]' \
+            '(--provider)1: : _claude-model-gateway__providers' \
+            && ret=0
+          ;;
+        catalog)
+          _arguments \
+            '--json[print the catalog as JSON]' \
+            '--refresh[rewrite the catalog first; exit non-zero when it could not]' \
+            && ret=0
+          ;;
+        pin)
+          # Pair-scanned: the value is always the next word, never joined with `=`.
+          _arguments \
+            '--opus[persist the opus alias override]: : _claude-model-gateway__pin_values opus' \
+            '--sonnet[persist the sonnet alias override]: : _claude-model-gateway__pin_values sonnet' \
+            '--fable[persist the fable alias override]: : _claude-model-gateway__pin_values fable' \
+            && ret=0
+          ;;
+        context-window)
+          # Pair-scanned like pin.
+          _arguments \
+            '--claude[native Claude window (autoCompactWindow)]: : _claude-model-gateway__window 100000' \
+            '--codex[Codex backend window]: : _claude-model-gateway__window 185000' \
+            '--grok[Grok backend window]: : _claude-model-gateway__window 185000' \
+            '--codex-compact-at[direct Codex maximum before compaction]: : _claude-model-gateway__compact_at' \
+            '--grok-compact-at[direct Grok maximum before compaction]: : _claude-model-gateway__compact_at' \
+            && ret=0
+          ;;
+        env)
+          _arguments \
+            '(--write-user)--write-project[merge wiring into .claude/settings.local.json]' \
+            '(--write-project)--write-user[merge the shared fallback into ~/.claude/settings.json]' \
+            '--remove[clear owned routing, discovery, static env and alias pins]' \
+            '--reconcile[reconcile owned entries (with --write-user or --remove)]' \
+            && ret=0
+          ;;
+        version)
+          _arguments \
+            '(-)'{-h,--help}'[help for version]' \
+            && ret=0
+          ;;
+        completions)
+          _arguments \
+            '(- 1)'{-h,--help}'[help for completions]' \
+            '1:shell:(bash zsh fish powershell)' \
+            && ret=0
+          ;;
+        hook)
+          local -a handlers=('session-start:publish the gateway for a starting Claude Code session')
+          _arguments \
+            '1: :{_describe -t handlers "hook handler" handlers}' \
+            && ret=0
+          ;;
+        shadow)
+          local -a shadow_cmds=(
+            'preflight:validate the shadow resource inventory and list it'
+            'report:print the shadow evidence report'
+          )
+          _arguments \
+            '1: :{_describe -t shadow-commands "shadow subcommand" shadow_cmds}' \
+            && ret=0
+          ;;
+        start|stop|recover|status|doctor|serve-shim|serve-worker|readiness-gate)
+          _message 'no arguments'
+          ;;
+        *)
+          _default && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_claude-model-gateway__state_dir] )) ||
+function _claude-model-gateway__state_dir() {
+  local dir=${MODEL_GATEWAY_STATE_DIR:-}
+  [[ $dir == /* ]] || dir=$HOME/.claude/claude-model-gateway
+  print -r -- $dir
+}
+
+(( $+functions[_claude-model-gateway__providers] )) ||
+function _claude-model-gateway__providers() {
+  local -a providers lines
+  local entry
+  lines=( ${(f)"$(_call_program providers $_cmg_cmd __complete models "''" 2>/dev/null)"} )
+  for entry in $lines; do
+    # Cobra ends its answer with a `:<directive>` line.
+    [[ $entry == :* ]] && break
+    [[ $entry == *$'\t'* ]] || continue
+    providers+=( "${entry%%$'\t'*}:${entry#*$'\t'}" )
+  done
+  # Older builds, an earlier 0.57.0 among them, answer `__complete models`
+  # with nothing.
+  (( $#providers )) || providers=(
+    'anthropic:Anthropic'
+    'antigravity:Google AI Ultra plan'
+    'codex:Codex'
+    'cursor:Cursor'
+    'gemini:Gemini API'
+    'grok:Grok'
+    'kimi:Kimi'
+    'lmstudio:LM Studio'
+    'local:Local GGUF'
+    'muse:Muse'
+    'ollama:Ollama Cloud'
+    'opencode:OpenCode'
+    'orcarouter:OrcaRouter'
+    'vertex:Vertex AI'
+    'vllm:vLLM'
+  )
+  _describe -t providers 'provider' providers
+}
+
+(( $+functions[_claude-model-gateway__pin_values] )) ||
+function _claude-model-gateway__pin_values() {
+  local alias=$1 dir ret=1
+  local -a reset anthropic gateway
+  dir=$(_claude-model-gateway__state_dir)
+  reset=('default:remove the override and follow detected/catalog defaults')
+  if (( $+commands[jq] )); then
+    [[ -r $dir/anthropic-models.json ]] && anthropic=( ${(f)"$(
+      jq -r --arg line $alias '
+        .data[]? | select(.line == $line)
+        | "\(.id):\(.display_name)",
+          (select((.max_input_tokens // 0) >= 1000000) | "\(.id)[1m]:\(.display_name), 1M context")
+      ' $dir/anthropic-models.json 2>/dev/null
+    )"} )
+    [[ -r $dir/catalog.json ]] && gateway=( ${(f)"$(
+      jq -r '.models[]? | "\(.id | gsub(":"; "\\:")):\(.label) (\(.provider))"' $dir/catalog.json 2>/dev/null
+    )"} )
+  fi
+  _describe -t pin-reset 'pin reset' reset && ret=0
+  (( $#anthropic )) && _describe -t anthropic-models "Anthropic $alias model" anthropic && ret=0
+  (( $#gateway )) && _describe -t gateway-models 'gateway catalog model' gateway && ret=0
+  return ret
+}
+
+(( $+functions[_claude-model-gateway__window] )) ||
+function _claude-model-gateway__window() {
+  local -a values=('full:use the full native window')
+  _describe -t values "context window (full, or $1-1000000 tokens)" values
+}
+
+(( $+functions[_claude-model-gateway__compact_at] )) ||
+function _claude-model-gateway__compact_at() {
+  local -a values=('cap:remove the override')
+  _describe -t values 'compaction maximum (cap, or a positive token count)' values
+}
+
+_claude-model-gateway "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
