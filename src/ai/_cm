@@ -35,7 +35,7 @@
 #
 # https://docs.cloud.google.com/gemini-enterprise-agent-platform/codemender
 #
-# cm (CodeMender, Google DeepMind) version 0.27.0
+# cm (CodeMender, Google DeepMind) version 0.28.0
 #   /opt/local/bin/cm; the CLI is published only as a signed artifact
 #   (artifactregistry cmoc-prod/codemender-cli-production), built from Google's
 #   internal tree, so there is no upstream source repository to read.
@@ -46,7 +46,7 @@
 # itself: symbols are stripped, so the command tree and every flag registration
 # were recovered by parsing the Go pclntab and reading the cobra/pflag call
 # sites in google3/gdm/security/cmoc/client/cmd and main. Every item below was
-# then confirmed against cm 0.27.0 as shipped.
+# then confirmed against cm 0.28.0 as shipped.
 #
 # Items marked "(hidden)" are accepted by cm but never listed by `--help`:
 #
@@ -86,19 +86,21 @@
 #   * --architecture (find, fix, verify), --memory-block-size, --parallel,
 #     --threshold (find)
 #                   present in the binary's constructors but registered behind
-#                   a build-time option that is off in 0.27.0: `cm verify
+#                   a build-time option that is off in 0.28.0: `cm verify
 #                   --architecture=3-1` is even shown in verify's own Examples,
 #                   yet the binary answers "unknown flag: --architecture".
 #                   The binary rules, so they are not completed.
 #
 # cm registers no ValidArgsFunction anywhere, so its own `__complete` endpoint
 # returns bare file completion for every positional and is useless as a value
-# source. Finding and session IDs instead come from cm's local SQLite state via
-# `cm report --format json` and `cm session list` (~0.4s each, no network; both
-# pass --yes so the once-a-day update check cannot fire). Both are read live
-# rather than cached: findings change as scans run, and neither is slow enough
-# to be worth a stale answer. Both fail silently until `cm init` has created
-# the config under $CM_HOME (default ~/.codemender).
+# source. Finding, session and run IDs instead come from cm's local SQLite
+# state via `cm report --format json`, `cm session list` and `cm report --runs
+# --format json` (0.2-0.4s each, no network; all pass --yes so the once-a-day
+# update check cannot fire); the project names offered to every --project come
+# from the same runs listing. They are read live rather than cached: findings
+# and runs change as scans run, and none is slow enough to be worth a stale
+# answer. All fail silently until `cm init` has created the config under
+# $CM_HOME (default ~/.codemender).
 #
 # Model ids come from `cm models`, which may ask the CodeMender server for its
 # catalog once cm is configured, so the list is cached for a day under
@@ -163,6 +165,51 @@
   _describe -t cm-sessions 'session' values
 }
 
+# `cm report --runs --format json` lists the logical scan runs, newest first,
+# marshalled the same way as the findings (four-space keys, two-space "}").
+(( $+functions[_cm__runs_json] )) || _cm__runs_json() {
+  _call_program cm-runs ${(q)_cm_prog} report --runs --format json --yes 2>/dev/null
+}
+
+(( $+functions[_cm__runs] )) || _cm__runs() {
+  local -a lines values
+  local line id command run_status project
+
+  lines=( ${(f)"$(_cm__runs_json)"} )
+  for line in $lines; do
+    case $line in
+      ('    "run_id": '*)       id=${${line#*': "'}%'",'} ;;
+      ('    "command": '*)      command=${${line#*': "'}%'",'} ;;
+      ('    "status": '*)       run_status=${${line#*': "'}%'",'} ;;
+      ('    "project_name": '*) project=${${line#*': "'}%'",'} ;;
+      ('  }'*)
+        [[ -n $id ]] && values+=( "${id//:/\\:}:${command:-?} ${run_status:-?}${project:+ ($project)}" )
+        id= command= run_status= project=
+        ;;
+    esac
+  done
+
+  (( $#values )) || return 1
+  _describe -t cm-runs 'run' values
+}
+
+# Project names are the tags cm records on every run; '.' names the project of
+# the current directory for the --project filters.
+(( $+functions[_cm__projects] )) || _cm__projects() {
+  local -a lines projects expl
+  local line
+
+  lines=( ${(f)"$(_cm__runs_json)"} )
+  for line in ${(M)lines:#'    "project_name": '*}; do
+    projects+=( ${${line#*': "'}%'",'} )
+  done
+  projects=( ${(u)projects} )
+  [[ $1 == -d ]] && projects=( . $projects )
+
+  (( $#projects )) || { _message 'project name'; return 1 }
+  _wanted cm-projects expl 'project' compadd -a projects
+}
+
 (( $+functions[_cm__models] )) || _cm__models() {
   local cache_file ttl line
   local -a mtime lines models
@@ -190,7 +237,7 @@
     fi
   fi
 
-  # The catalog compiled into 0.27.0, for when cm cannot answer.
+  # The catalog compiled into 0.28.0, for when cm cannot answer.
   (( ${#lines} )) || lines=(
     gemini-3.1-pro-preview gemini-3.5-flash gemini-3.7-flash
     'gemini-3.8-flash (default)' gemini-4-argon gemini-4-carbon
@@ -240,7 +287,7 @@
     '(--deep --quick --diff)--deep[Exhaustive file-by-file deep scan of all discovered source files (default mode; kept for backwards compatibility)]' \
     '(--deep --quick --diff)--quick[Run a quick single-session scan instead of the default concurrent per-file deep scan]' \
     '(--deep --quick --diff)--diff=-[Scan modified files and 1-hop impacted callers from git diff (optional target ref, e.g. origin/main; default HEAD)]::ref: _cm__git_refs' \
-    '(--deep-max-turns)--deep-max-turns=[Maximum exploratory tool turns per file in --deep scan (default $CMOC_DEEP_MAX_TURNS if set, else 5, or more when only one file is scanned; 0 = unlimited)]:turns:' \
+    '(--deep-max-turns)--deep-max-turns=[Maximum exploratory tool turns per file in --deep scan (default $CMOC_DEEP_MAX_TURNS if set, else 5, or more when only one file is scanned; set CMOC_DEEP_MAX_TURNS=0 for unlimited)]:turns:' \
     '(--deep-workers)--deep-workers=[Maximum concurrent workers for deep scan, reduced while the model is rate-limited (1 to 16, default 8)]:workers:(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)' \
     '(--diff-job-timeout)--diff-job-timeout=[Per-file session timeout for --diff scan (default 10m; scales automatically for large files)]:duration:' \
     '(--diff-max-neighbors)--diff-max-neighbors=[Maximum number of 1-hop neighbor files to inspect (0 for modified files only, default 10)]:count:' \
@@ -256,6 +303,7 @@
       csv\:"CSV; completeness is reported only through exit code 50"))' \
     '(--include-hidden)--include-hidden[Include hidden directories and files (starting with a dot) during file discovery]' \
     '(--output)--output=[Write scan report to file instead of stdout]:file:_files' \
+    '(--project)--project=[Project/repository name tag for local reporting (overrides .codemender/config.yaml and Git remote derivation)]: : _cm__projects' \
     '(--staged)--staged[When using --diff, scope diff to staged changes only (git diff --cached)]' \
     '(--dry-run --validate)--validate[Interactively confirm or refine the detected codebase architecture and security context before scanning]' \
     '1: :->target' && ret=0
@@ -283,8 +331,9 @@
     '(-c --context)'{-c,--context}'=[Additional context to guide the fix agent]:text:' \
     '(--export)--export=[Export patch from a session ID]: : _cm__sessions' \
     '(--no-cache)--no-cache[Bypass cached patches, always run a fresh fix session]' \
-    '(--no-reset)--no-reset[Skip workspace resets before fixing (on git, model-fallback retries undo only the failed attempt'\''s edits and keep pre-existing uncommitted and untracked files)]' \
-    '(--trust-repo-instructions)--trust-repo-instructions[Load repo-root AGENTS.md into fix context for trusted first-party repositories (or set CM_TRUST_REPO_INSTRUCTIONS=true or security.trust_repo_instructions in config.yaml)]' \
+    '(--no-reset)--no-reset[Skip workspace resets before fixing (on git, model-fallback retries undo only the failed attempt'\''s edits and keep pre-existing uncommitted and untracked files; other VCS types skip the fallback reset too)]' \
+    '(--project)--project=[Project/repository name tag for local reporting]: : _cm__projects' \
+    '(--trust-repo-instructions)--trust-repo-instructions[Load repo-root AGENTS.md into fix context for trusted first-party repositories (or set CM_TRUST_REPO_INSTRUCTIONS=true or security.trust_repo_instructions in ~/.codemender/config.yaml)]' \
     '*: : _cm__findings'
 }
 
@@ -296,6 +345,7 @@
     '(-y --yes)'{-y,--yes}'[Skip all confirmation prompts (commands and file writes)]' \
     '(-c --context)'{-c,--context}'=[Additional context to guide the verification agent]:text:' \
     '(--no-reset)--no-reset[Suppress all workspace resets during verification]' \
+    '(--project)--project=[Project/repository name tag for local reporting]: : _cm__projects' \
     '(--skip-exploit-verification)--skip-exploit-verification[Mark high-confidence findings VERIFIED without re-running the agent'\''s exploit script after verification (the agent still generates and runs an exploit)]' \
     '(--skip-toolchain-check)--skip-toolchain-check[Skip pre-flight toolchain availability check (or set CM_SKIP_TOOLCHAIN_CHECK=1)]' \
     '(--max-turns)--max-turns=[(hidden) Maximum exploratory client tool turns per verification session (0 = unlimited)]:turns:' \
@@ -322,7 +372,10 @@
           _arguments -s -S $global_opts $yes_opt '1: : _cm__sessions' && ret=0
           ;;
         list)
-          _arguments -s -S $global_opts $yes_opt && ret=0
+          _arguments -s -S \
+            $global_opts \
+            $yes_opt \
+            "(--project)--project=[Filter sessions by project name ('.' for the current directory)]: : _cm__projects -d" && ret=0
           ;;
         resume)
           _arguments -s -S \
@@ -349,6 +402,10 @@
       text\:"human-readable summary"
       json\:"mapping from each input index and source_id to its finding_id"))' \
     '(-p --project-dir)'{-p,--project-dir}'=[Project directory for resolving relative paths]:dir:_files -/' \
+    '(--project)--project=[Project/repository name tag for imported findings]: : _cm__projects' \
+    '*--exclude=[Exclude findings matching a glob pattern relative to project root (repeatable; supports **, trailing / for directories, and ! negation)]:glob:' \
+    '*--ignore-file=[Load exclusion patterns from an ignore file relative to CWD (repeatable; .dockerignore uses Docker root-anchoring, other files gitignore matching)]:ignore file:_files' \
+    '(--use-cmignore)--use-cmignore[Apply <project-dir>/.cmignore using gitignore-style matching if present (blocked by --no-project-config or CM_IGNORE_PROJECT_CONFIG)]' \
     '(--allow-task-description)--allow-task-description[(hidden) Allow importing synthetic task_description findings]'
 }
 
@@ -372,6 +429,9 @@
     $global_opts \
     $yes_opt \
     '(--artifacts)--artifacts[Show captured agent-generated artifacts]' \
+    '(--confidence)--confidence=[Minimum finding confidence (0-100)]:confidence (0-100):' \
+    '(--file)--file=[Filter by file path substring or glob pattern]:pattern:_files' \
+    '(--first-seen-since)--first-seen-since=[Filter to net-new findings first seen at or after time\: duration, date (YYYY-MM-DD), or RFC3339]:time:(24h 7d 2w)' \
     '(-f --format)'{-f,--format}'=[Output format (default table)]:fmt:((
       table\:"aligned terminal table"
       json\:"raw findings as JSON"
@@ -380,19 +440,37 @@
       html\:"HTML dashboard under the reports directory"
       md\:"Markdown"
       markdown\:"(hidden) undocumented spelling of md"))' \
+    '(--group-by)--group-by=[Group findings by key]:key:(session file severity project)' \
+    '(--history)--history[Show cross-run occurrence history for matched findings]' \
     '(-o --open)'{-o,--open}'[Open the HTML report in your default browser]' \
+    '(--output)--output=[Write report output to a file instead of stdout]:path:_files' \
     '(--patches)--patches[Show generated patches]' \
-    '(--session)--session=[Filter by session ID (prefix match)]: : _cm__sessions' \
+    "*--project=[Filter by project name (repeatable; '.' for the current directory)]: : _cm__projects -d" \
+    "*--repo=[Alias for --project]: : _cm__projects -d" \
+    '(--runs)--runs[Show logical scan/command runs (or single run details when a run ID is given)]' \
+    '(--session)--session=[Filter by session or run ID (prefix match)]: :->session' \
     '(--severity)--severity=[Filter by severity]:level:(CRITICAL HIGH MEDIUM LOW)' \
+    '(--since)--since=[Filter by recency (last seen)\: duration, date (YYYY-MM-DD), or RFC3339]:time:(24h 7d 2w)' \
     '(--sort)--sort=[Sort order (default severity)]:order:(severity time)' \
     '(--status)--status=[Filter by status (OPEN matches every finding that is not FIXED or DISMISSED)]:state:(OPEN VERIFIED EXPLOIT_FAILED FIXED DISMISSED REOPENED)' \
+    '(--title)--title=[Filter by finding title substring (case-insensitive)]:text:' \
+    '(--wide)--wide[Show untruncated columns, project column, full timestamps, and seen counts]' \
     '1: :->target' \
-    '*: : _cm__findings' && ret=0
+    '*: :->ids' && ret=0
 
   case $state in
-    target)
-      _describe -t commands 'cm report command' report_cmds && ret=0
-      _cm__findings && ret=0
+    session)
+      _alternative 'cm-sessions: : _cm__sessions' 'cm-runs: : _cm__runs' && ret=0
+      ;;
+    target|ids)
+      # With --runs the positional is a run ID; otherwise it is a finding ID,
+      # and in the first position also the `import` subcommand.
+      if (( $+opt_args[--runs] )); then
+        [[ $state == target ]] && _cm__runs && ret=0
+      else
+        [[ $state == target ]] && _describe -t commands 'cm report command' report_cmds && ret=0
+        _cm__findings && ret=0
+      fi
       ;;
   esac
 
@@ -495,7 +573,7 @@ function _cm() {
   local -a global_opts
   global_opts=(
     '(--allow-all-commands)--allow-all-commands[Disable command_policy.yaml blocklist enforcement]'
-    '(--allow-all-paths)--allow-all-paths[Disable the allowedRoots workspace path boundary check (combine with --sandbox=false to access host paths not mounted in exebox)]'
+    '(--allow-all-paths)--allow-all-paths[Disable the allowedRoots workspace path boundary check; out-of-workspace file tool paths still need interactive confirmation unless --yes or non-interactive mode is set (combine with --sandbox=false to access host paths not mounted in exebox)]'
     '(--bypass-warning)--bypass-warning[Bypass the warning prompt]'
     '(--compact)--compact[Compact rolling output (tool steps update in-place)]'
     '(--force-model)--force-model[Use --model even if CodeMender does not recommend it for this command, without asking]'
@@ -537,7 +615,7 @@ function _cm() {
     'fix:Generate and apply a security fix'
     'verify:Verify a specific finding from a previous scan'
     'session:Manage sessions (list, resume, cancel)'
-    'report:Query findings and patches'
+    'report:Query findings, runs, and patches'
     'stats:Summarize local token usage'
     'support-bundle:Collect logs, configuration, and session data for CodeMender support'
     'build:Build and verify the project after agent changes'
@@ -633,7 +711,7 @@ function _cm() {
             $global_opts \
             $yes_opt \
             '(--json)--json[Output structured JSON report (includes onboarded and activation_url for Task API user callers)]' \
-            '(--strict)--strict[Treat unverified or skipped project-level IAM checks on iapi as exit code 40 failures (no effect on taskapi)]' \
+            '(--strict)--strict[Treat unverified or skipped Layer 4 project-level IAM checks on iapi as exit code 40 failures (no effect on taskapi)]' \
             '(--timeout)--timeout=[Overall timeout for the health check probe, after CLI startup credential discovery (default 30s)]:duration:' && ret=0
           ;;
         build)
