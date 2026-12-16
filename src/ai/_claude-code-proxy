@@ -33,13 +33,19 @@
 #
 # -----------------------------------------------------------------------------
 #
-# https://github.com/raine/claude-code-proxy
+# https://github.com/zchee/claude-code-proxy (branch dev, commit f835817)
+# upstream: https://github.com/raine/claude-code-proxy
 #
-# claude-code-proxy 0.1.42
+# claude-code-proxy 0.1.51 (git describe: v0.1.51-143-gf835817)
 #
-# Derived from the clap definitions in src/main.rs and src/provider.rs at tag
-# v0.1.42, then checked against `--help` for every command path and against
-# the installed binary with a sentinel-controlled oracle
+# The installed binary reports 0.1.51 but is built from the fork's dev
+# branch, 143 commits past upstream v0.1.51; no tag matches it. The muse,
+# vertex, gemini, antigravity, ollama and orcarouter groups exist only in
+# those commits.
+#
+# Derived from the clap definitions in src/main.rs and src/provider.rs at
+# that commit, then checked against `--help` for every command path and
+# against the installed binary with a sentinel-controlled oracle
 # (`claude-code-proxy help <name>`, `<path> --zz-definitely-not-a-flag`).
 #
 # Items marked "(hidden)" are accepted but absent from `--help`:
@@ -51,8 +57,17 @@
 # starts `serve` with its defaults, but the root does not accept serve's
 # flags, so `--port`/`--no-monitor` are offered only under `serve`.
 #
+# Every provider group has the same `auth {login,device,status,logout}`
+# subtree, and the parser accepts all four verbs under each of them. Some
+# handlers answer a verb with setup guidance instead (gemini, vertex and
+# ollama use API keys or cloud credentials), and ollama/orcarouter exit 2
+# unless enabled in config; both happen after parsing, so all verbs are
+# completed everywhere. vLLM is a provider too, but it is configured only
+# through config.json and has no command.
+#
 # The `--port` and `--url` defaults follow the proxy's own resolution:
-# $PORT, then "port" in config.json, then 18765; $CCP_BIND_ADDRESS, then
+# $PORT when it is set (an unparsable value means 18765, not config.json),
+# then top-level "port" in config.json, then 18765; $CCP_BIND_ADDRESS, then
 # "bindAddress", then 127.0.0.1. config.json lives in $CCP_CONFIG_DIR, else
 # ~/.config/claude-code-proxy on macOS, else
 # ${XDG_CONFIG_HOME:-~/.config}/claude-code-proxy.
@@ -81,15 +96,22 @@ _claude-code-proxy__config_file() {
 }
 
 # Sets REPLY to the value of a top-level JSON key in config.json, or fails.
-# A pattern match is enough for the two scalar keys read here and avoids a
-# jq dependency.
+# config.json also holds provider blocks, so jq reads the top level exactly
+# as the proxy does; an unparsable file fails here as it is ignored there.
+# Without jq, a pattern match on the first occurrence of the key stands in.
 (( $+functions[_claude-code-proxy__config_value] )) ||
 _claude-code-proxy__config_value() {
-  local key=$1 content MATCH MBEGIN MEND
+  local key=$1 file content MATCH MBEGIN MEND
   local -a match mbegin mend
   _claude-code-proxy__config_file
-  [[ -r $REPLY ]] || return 1
-  content=$(<$REPLY)
+  file=$REPLY
+  [[ -r $file ]] || return 1
+  if (( $+commands[jq] )); then
+    REPLY=$(jq -r --arg k "$key" '.[$k] // empty | tostring' -- "$file" 2>/dev/null) || return 1
+    [[ -n $REPLY ]]
+    return
+  fi
+  content=$(<$file)
   if [[ $content =~ "\"$key\"[[:space:]]*:[[:space:]]*\"?([^\",}[:space:]]+)" ]]; then
     REPLY=$match[1]
     return 0
@@ -97,13 +119,19 @@ _claude-code-proxy__config_value() {
   return 1
 }
 
+# Sets port and source in the caller's scope. A set $PORT wins even when it
+# does not parse, in which case the proxy keeps its built-in port.
 (( $+functions[_claude-code-proxy__effective_port] )) ||
 _claude-code-proxy__effective_port() {
   local REPLY
-  if [[ ${PORT-} == <1-65535> ]]; then
-    port=$PORT source='$PORT'
-  elif _claude-code-proxy__config_value port && [[ $REPLY == <1-65535> ]]; then
-    port=$REPLY source='config.json'
+  if (( ${+PORT} )); then
+    if [[ $PORT == <0-65535> ]]; then
+      port=$(( 10#$PORT )) source='$PORT'
+    else
+      port=18765 source='built-in default; $PORT does not parse'
+    fi
+  elif _claude-code-proxy__config_value port && [[ $REPLY == <0-65535> ]]; then
+    port=$(( 10#$REPLY )) source='config.json'
   else
     port=18765 source='built-in default'
   fi
@@ -147,14 +175,18 @@ _claude-code-proxy__commands() {
     'version:Print version information'
     'serve:Start the proxy server and monitor'
     'monitor:Attach a read-only dashboard to a running proxy'
+    'demo:(hidden) Open the monitor TUI with mock data and no proxy server'
     'models:List supported provider models'
-    'codex:Manage Codex authentication'
-    'kimi:Manage Kimi authentication'
-    'cursor:Manage Cursor authentication'
-    'grok:Manage Grok authentication'
+    $providers
     'help:Print this message or the help of the given subcommand(s)'
   )
   _describe -t commands 'claude-code-proxy command' commands
+}
+
+# Succeeds when $1 names a provider group in $providers.
+(( $+functions[_claude-code-proxy__is_provider] )) ||
+_claude-code-proxy__is_provider() {
+  [[ -n $1 && -n ${providers[(r)${(b)1}:*]} ]]
 }
 
 (( $+functions[_claude-code-proxy__provider_commands] )) ||
@@ -189,18 +221,17 @@ _claude-code-proxy__help_path() {
     _claude-code-proxy__message 'no more arguments'
     return
   fi
-  case ${#cmdpath}:${cmdpath[1]-} in
-    (0:) _claude-code-proxy__commands ;;
-    (1:(codex|kimi|cursor|grok)) _claude-code-proxy__provider_commands ;;
-    (2:(codex|kimi|cursor|grok))
-      if [[ ${cmdpath[2]} == auth ]]; then
-        _claude-code-proxy__auth_commands
-      else
-        _claude-code-proxy__message 'no more arguments'
-      fi
-      ;;
-    (*) _claude-code-proxy__message 'no more arguments' ;;
-  esac
+  if (( ${#cmdpath} == 0 )); then
+    _claude-code-proxy__commands
+  elif ! _claude-code-proxy__is_provider ${cmdpath[1]}; then
+    _claude-code-proxy__message 'no more arguments'
+  elif (( ${#cmdpath} == 1 )); then
+    _claude-code-proxy__provider_commands
+  elif (( ${#cmdpath} == 2 )) && [[ ${cmdpath[2]} == auth ]]; then
+    _claude-code-proxy__auth_commands
+  else
+    _claude-code-proxy__message 'no more arguments'
+  fi
 }
 
 (( $+functions[_claude-code-proxy__auth] )) ||
@@ -271,6 +302,21 @@ function _claude-code-proxy() {
     '(- *)'{-h,--help}'[Print help]'
   )
 
+  # Provider groups, read by the command list, the dispatcher and the help
+  # path walker.
+  local -a providers=(
+    'codex:Manage Codex authentication'
+    'kimi:Manage Kimi authentication'
+    'cursor:Manage Cursor authentication'
+    'grok:Manage Grok authentication'
+    'muse:Manage Meta Muse Code authentication'
+    'vertex:Manage Google Cloud Vertex AI credentials'
+    'gemini:Manage Gemini API key authentication'
+    'antigravity:Manage Google AI Ultra plan authentication'
+    'ollama:Show the Ollama Cloud API key settings'
+    'orcarouter:Manage OrcaRouter authentication'
+  )
+
   _arguments -C \
     $help_option \
     '(- *)'{-v,--version}'[Print version information]' \
@@ -283,8 +329,12 @@ function _claude-code-proxy() {
       ;;
     (args)
       curcontext="${curcontext%:*:*}:claude-code-proxy-${words[1]}:"
+      if _claude-code-proxy__is_provider ${words[1]}; then
+        _claude-code-proxy__provider ${words[1]} && ret=0
+        return ret
+      fi
       case ${words[1]} in
-        (version)
+        (version|demo)
           _arguments $help_option && ret=0
           ;;
         (serve)
@@ -302,9 +352,6 @@ function _claude-code-proxy() {
           _arguments \
             $help_option \
             '--full[list every model alias, including all dynamic Cursor aliases]' && ret=0
-          ;;
-        (codex|kimi|cursor|grok)
-          _claude-code-proxy__provider ${words[1]} && ret=0
           ;;
         (help)
           _claude-code-proxy__help_path '' && ret=0
