@@ -1,0 +1,3603 @@
+#compdef rex
+
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://www.superlogical.com/rex/docs (no public source repository; the Go
+# module go.superlogical.com/rex is private)
+#
+# rex 1.0.2-preview.3 (commit b74a3a36ea94, built 2026-12-10)
+#   Rex Server.app 1.0.2 (build 2443), under ~/Library/Application Support/
+#   com.superlogical.rex/RexServer/Versions/Current/
+#
+# Derived from `rex <path> --help` over all 123 documented command paths, then
+# extended with the surface the help output suppresses. Rex is a Cobra CLI
+# with stripped symbols; the hidden items were found by reading the command
+# constructors' string literals and the pflag registrations out of the
+# binary, and every one was confirmed against rex as shipped.
+#
+# Items marked "(hidden)" are accepted by rex but never listed by `--help`:
+#
+#   * commands:  serve (the same command as `server run`, registered a
+#                second time at the root with Hidden set), home (+ set,
+#                unset), pair (+ list, remove, confirm, reject, close),
+#                login-server session
+#   * flags:     forward open --no-open (a second name for --url-only)
+#
+# The children of home and pair are listed in their parent's own help, so
+# only the parents carry the marker. Rex has no hidden aliases: all eight
+# alias lists in the binary (ls/list in six places, api list/ls,
+# forward/fwd) are printed by help, and are completed too.
+#
+# Values for sessions, windows, blocks, hosts, API and block methods, block
+# flavors, forwards and paired devices come from rex's own JSON listings
+# (jq is required for those), and clients and `rex do` actions from Cobra's
+# completion endpoint. Every such call passes --autostart=false and a short
+# --timeout (zstyle ':completion:*' rex-timeout, default 3s), so completing
+# never starts a server, and passes on the -S/--server and -C/--client typed
+# on the line. Window and block lists follow the -s/-w already typed.
+#
+# Deliberately left out: `__internal` and its children (session-start,
+# prompt-submit, skill, tcc-preflight, dial-stdio, askpass, ssh-tunnel,
+# autostart-status, microphone-access), which only the hooks that `rex skill
+# setup` installs and the Rex apps call; `rex skill show` and `rex server
+# status --json` are the commands a person types for the same output. Also
+# left out: Cobra's completion RPC (`__complete`, `__completeNoDesc`), which
+# this file calls for values but nobody types.
+#
+# -----------------------------------------------------------------------------
+
+(( $+functions[_rex__call] )) || _rex__call() {
+  # Run rex to compute completion values without starting a server. --autostart
+  # defaults to true, so a bare `rex ls` from a TAB would launch one; this
+  # turns it off, caps the wait (zstyle ':completion:*' rex-timeout, default
+  # 3s), and passes on the -S/--server and -C/--client already typed, so the
+  # values come from the server the command line will talk to.
+  local tag=$1 timeout w
+  local -i i
+  local -a pre
+  shift
+  zstyle -s ":completion:${curcontext}:" rex-timeout timeout || timeout=3s
+  pre=( --autostart=false --timeout=$timeout )
+  for (( i = 2; i < _rex_cur; i++ )); do
+    w=${_rex_words[i]}
+    case $w in
+      --) break ;;
+      -S|--server|-C|--client)
+        (( i + 1 < _rex_cur )) && pre+=( $w ${_rex_words[i+1]} )
+        (( i++ ))
+        ;;
+      --server=*|--client=*|-S?*|-C?*) pre+=( $w ) ;;
+    esac
+  done
+  _call_program $tag ${(q)_rex_prog} ${(q)pre} ${(q)@}
+}
+
+(( $+functions[_rex__json] )) || _rex__json() {
+  # _rex__json TAG JQ-FILTER REX-ARGS...: print the filter's output for the JSON
+  # that `rex REX-ARGS...` writes. Prints nothing when jq is missing.
+  local tag=$1 filter=$2
+  shift 2
+  (( $+commands[jq] )) || return 1
+  _rex__call $tag "$@" 2>/dev/null | jq -r $filter 2>/dev/null
+}
+
+(( $+functions[_rex__scope] )) || _rex__scope() {
+  # Set $reply to the scope options typed for this command (-s/--session,
+  # -w/--window, -b/--block), restricted to the long names given as arguments.
+  # Lists of windows and blocks then come from what the command will act on.
+  local -a want=( "$@" )
+  local -i i
+  local w name
+  reply=()
+  for (( i = 1; i < CURRENT; i++ )); do
+    w=${words[i]}
+    case $w in
+      --) break ;;
+      -s|-w|-b|--session|--window|--block)
+        case $w in
+          -s) name=--session ;;
+          -w) name=--window ;;
+          -b) name=--block ;;
+          *) name=$w ;;
+        esac
+        (( ${want[(Ie)$name]} && i + 1 < CURRENT )) && reply+=( $name ${words[i+1]} )
+        (( i++ ))
+        ;;
+      --session=*|--window=*|--block=*)
+        (( ${want[(Ie)${w%%=*}]} )) && reply+=( $w )
+        ;;
+    esac
+  done
+}
+
+(( $+functions[_rex__describe_ids] )) || _rex__describe_ids() {
+  # _rex__describe_ids TAG NOUN LINE..., each LINE "ID<TAB>LABEL<TAB>NOTE".
+  # Rex accepts a label, a full ID or an ID suffix. Offer every label once and
+  # the six-character suffix that rex's own listings print, so resources that
+  # share a label (two blocks called "shell") can still be told apart.
+  local tag=$1 noun=$2 line id label note suffix ret=1
+  local -a labels ids
+  local -A seen
+  shift 2
+  for line in "$@"; do
+    id=${line%%$'\t'*}
+    line=${line#*$'\t'}
+    label=${line%%$'\t'*}
+    note=${line#*$'\t'}
+    [[ -n $id ]] || continue
+    suffix=${id[-6,-1]}
+    ids+=( "${suffix}:${label:-(no label)}${note:+ - $note}" )
+    if [[ -n $label && -z ${seen[$label]} ]]; then
+      seen[$label]=1
+      labels+=( "${label//:/\\:}:$noun ${suffix}${note:+ - $note}" )
+    fi
+  done
+  (( $#labels )) && _describe -t $tag-labels "$noun label" labels && ret=0
+  (( $#ids )) && _describe -t $tag-ids "$noun ID suffix" ids && ret=0
+  return ret
+}
+
+(( $+functions[_rex__describe_tsv] )) || _rex__describe_tsv() {
+  # _rex__describe_tsv TAG DESCRIPTION LINE..., each LINE "VALUE<TAB>NOTE".
+  local tag=$1 descr=$2 line value note
+  local -a values
+  shift 2
+  for line in "$@"; do
+    value=${line%%$'\t'*}
+    [[ -n $value ]] || continue
+    note=
+    [[ $line == *$'\t'* ]] && note=${line#*$'\t'}
+    values+=( "${value//:/\\:}${note:+:$note}" )
+  done
+  (( $#values )) || return 1
+  _describe -t $tag $descr values
+}
+
+(( $+functions[_rex__cobra] )) || _rex__cobra() {
+  # _rex__cobra TAG DESCRIPTION WORD...: values from cobra's completion endpoint
+  # (`rex __complete WORD... ''`), which rex fills for -C/--client and for the
+  # actions `rex do` runs. The trailing ":N" line is cobra's directive.
+  local tag=$1 descr=$2 line
+  local -a lines values
+  shift 2
+  lines=( ${(f)"$(_rex__call $tag __complete "$@" '' 2>/dev/null)"} )
+  for line in $lines; do
+    [[ -z $line || $line == :* || $line == 'Completion ended'* ]] && continue
+    values+=( "$line" )
+  done
+  _rex__describe_tsv $tag $descr $values
+}
+
+(( $+functions[_rex__sessions] )) || _rex__sessions() {
+  local -a lines
+  lines=( ${(f)"$(_rex__json rex-sessions \
+    '.sessions[]? | [.session_id, (.label // ""), ""] | @tsv' ls --json)"} )
+  (( $#lines )) || { _message -e sessions 'session (label, ID, or ID suffix)'; return 1 }
+  _rex__describe_ids session session $lines
+}
+
+(( $+functions[_rex__windows] )) || _rex__windows() {
+  local -a lines reply
+  _rex__scope --session
+  lines=( ${(f)"$(_rex__json rex-windows \
+    '.windows // [] | to_entries[] | [.value.window_id, (.value.label // ""), "position \(.key + 1)"] | @tsv' \
+    window ls --json $reply)"} )
+  (( $#lines )) || { _message -e windows 'window (label, ID, ID suffix, or position)'; return 1 }
+  _rex__describe_ids window window $lines
+}
+
+(( $+functions[_rex__blocks] )) || _rex__blocks() {
+  local -a lines reply
+  _rex__scope --session --window
+  lines=( ${(f)"$(_rex__json rex-blocks \
+    '.blocks[]? | [.block_id, (.label // ""), ((.flavor // "") | sub("^com\\.superlogical\\."; ""))] | @tsv' \
+    block ls --json $reply)"} )
+  (( $#lines )) || { _message -e blocks 'block (label, ID, or ID suffix)'; return 1 }
+  _rex__describe_ids block block $lines
+}
+
+(( $+functions[_rex__window_targets] )) || _rex__window_targets() {
+  local -a directions
+  directions=( 'next:the next window' 'prev:the previous window' )
+  _alternative \
+    'directions:direction:{_describe -t directions direction directions}' \
+    'windows:window:_rex__windows'
+}
+
+(( $+functions[_rex__focus_targets] )) || _rex__focus_targets() {
+  local -a directions
+  directions=(
+    'left:the block to the left' 'right:the block to the right'
+    'up:the block above' 'down:the block below'
+    'next:the next block in layout order' 'prev:the previous block in layout order'
+  )
+  _alternative \
+    'directions:direction:{_describe -t directions direction directions}' \
+    'blocks:block:_rex__blocks' \
+    'windows:window:_rex__windows'
+}
+
+(( $+functions[_rex__wait_targets] )) || _rex__wait_targets() {
+  _alternative \
+    'blocks:block:_rex__blocks' \
+    'windows:window:_rex__windows' \
+    'sessions:session:_rex__sessions'
+}
+
+(( $+functions[_rex__move_args] )) || _rex__move_args() {
+  # [BLOCK] DIRECTION ANCHOR: the block is optional, so the first argument is
+  # either a direction (then the anchor follows) or the block to move.
+  local -a args directions
+  local w
+  local -i i skip=0
+  directions=( right left above below )
+  for (( i = 2; i < CURRENT; i++ )); do
+    w=${words[i]}
+    if (( skip )); then skip=0; continue; fi
+    case $w in
+      --ratio|-s|--session|-w|--window|--timeout|--color|-S|--server|-C|--client) skip=1 ;;
+      -*) ;;
+      *) args+=( $w ) ;;
+    esac
+  done
+  if (( $#args == 0 )); then
+    _alternative \
+      'directions:direction:(right left above below)' \
+      'blocks:block to move:_rex__blocks'
+  elif (( ! ${directions[(Ie)${args[-1]}]} )) && (( $#args == 1 )); then
+    _wanted directions expl direction compadd -a directions
+  elif (( ${directions[(Ie)${args[-1]}]} )); then
+    _rex__blocks
+  else
+    return 1
+  fi
+}
+
+(( $+functions[_rex__clients] )) || _rex__clients() {
+  _rex__cobra rex-clients client -C
+}
+
+(( $+functions[_rex__actions] )) || _rex__actions() {
+  _rex__cobra rex-actions action do
+}
+
+(( $+functions[_rex__do_targets] )) || _rex__do_targets() {
+  _alternative \
+    'actions:action:_rex__actions' \
+    'scripts:Lua script:_files -g "*.lua(-.)"' \
+    'stdin:stdin:((-\:read\ the\ script\ from\ standard\ input))'
+}
+
+(( $+functions[_rex__hosts] )) || _rex__hosts() {
+  local -a lines
+  lines=( ${(f)"$(_rex__json rex-hosts \
+    '.hosts[]? | [(.label // empty), ([.endpoints[]?, .endpoint?] | map(select(. != null)) | join(" "))] | @tsv' \
+    hosts list --json)"} )
+  (( $#lines )) || { _message -e hosts 'host label'; return 1 }
+  _rex__describe_tsv hosts host $lines
+}
+
+(( $+functions[_rex__servers] )) || _rex__servers() {
+  _alternative \
+    'hosts:host label:_rex__hosts' \
+    'addresses:server address:_rex__endpoints'
+}
+
+(( $+functions[_rex__endpoints] )) || _rex__endpoints() {
+  _message -e endpoints 'endpoint (unix:///path/to/socket, host:port, http://host:port, ssh://[user@]host)'
+  return 1
+}
+
+(( $+functions[_rex__api_methods] )) || _rex__api_methods() {
+  local -a lines
+  lines=( ${(f)"$(_rex__json rex-api-methods \
+    '.methods[]? | [.name, ((.description // "") | split("\n")[0])] | @tsv' api list --json)"} )
+  (( $#lines )) || { _message -e api-methods 'API method'; return 1 }
+  _rex__describe_tsv api-methods 'API method' $lines
+}
+
+(( $+functions[_rex__block_methods] )) || _rex__block_methods() {
+  # A block's methods come from `rex block inspect --json` of the block that
+  # -b/-s/-w select; inspect takes the block as an argument, not as -b.
+  local -a lines reply args
+  local -i i
+  _rex__scope --session --window --block
+  for (( i = 1; i <= $#reply; i++ )); do
+    case ${reply[i]} in
+      --block) args+=( ${reply[i+1]} ); (( i++ )) ;;
+      --block=*) args+=( ${reply[i]#--block=} ) ;;
+      --session|--window) args+=( ${reply[i]} ${reply[i+1]} ); (( i++ )) ;;
+      *) args+=( ${reply[i]} ) ;;
+    esac
+  done
+  lines=( ${(f)"$(_rex__json rex-block-methods \
+    '(.api.methods // {}) | to_entries[] | [.key, ((.value.description // "") | split("\n")[0])] | @tsv' \
+    block inspect --json $args)"} )
+  (( $#lines )) || { _message -e block-methods 'block method'; return 1 }
+  _rex__describe_tsv block-methods 'block method' $lines
+}
+
+(( $+functions[_rex__flavors] )) || _rex__flavors() {
+  local -a lines
+  lines=( ${(f)"$(_rex__json rex-flavors \
+    '.creators[]?.flavors[]? | [.flavor, (.title // "")] | @tsv' block types --json)"} )
+  (( $#lines )) || { _message -e flavors 'block flavor'; return 1 }
+  _rex__describe_tsv flavors 'block flavor' $lines
+}
+
+(( $+functions[_rex__forwards] )) || _rex__forwards() {
+  local -a lines ids
+  local id
+  lines=( ${(f)"$(_rex__call rex-forwards forward ls --all --quiet 2>/dev/null)"} )
+  for id in $lines; do
+    [[ -n $id ]] && ids+=( "${id[-6,-1]}:${id//:/\\:}" )
+  done
+  (( $#ids )) || { _message -e forwards 'forward ID'; return 1 }
+  _describe -t forwards 'forward ID suffix' ids
+}
+
+(( $+functions[_rex__terminfo_hosts] )) || _rex__terminfo_hosts() {
+  local -a lines
+  lines=( ${(f)"$(_rex__json rex-terminfo-hosts \
+    '.hosts[]? | if type == "string" then . else (.host // .name // .destination // empty) end' \
+    terminfo host ls --json)"} )
+  (( $#lines )) || { _message -e terminfo-hosts 'host'; return 1 }
+  _rex__describe_tsv terminfo-hosts host $lines
+}
+
+(( $+functions[_rex__pair_devices] )) || _rex__pair_devices() {
+  # `rex pair remove` takes a device's name, its ID, or the beginning of its
+  # ID; `rex pair list` prints the first twelve hex digits.
+  local -a lines values
+  local line id name
+  lines=( ${(f)"$(_rex__json rex-pair-devices \
+    '.pairing.devices[]? | [.id, (.name // "")] | @tsv' pair list --json)"} )
+  for line in $lines; do
+    id=${${line%%$'\t'*}#*:}
+    name=${line#*$'\t'}
+    [[ -n $id ]] || continue
+    values+=( "${id[1,12]}:${name:-device}" )
+    [[ -n $name ]] && values+=( "${name//:/\\:}:device ${id[1,12]}" )
+  done
+  (( $#values )) || { _message -e devices 'device (name, ID, or the beginning of its ID)'; return 1 }
+  _describe -t devices 'paired device' values
+}
+
+(( $+functions[_rex__help_commands] )) || _rex__help_commands() {
+  _rex__cobra rex-help 'rex command' help ${words[2,CURRENT-1]}
+}
+
+(( $+functions[_rex__shells] )) || _rex__shells() {
+  local -a shells
+  shells=( 'none:start COMMAND directly, without a shell' )
+  [[ -r /etc/shells ]] && shells+=( ${(M)${(f)"$(</etc/shells)"}:#/*} )
+  _describe -t shells shell shells
+}
+
+(( $+functions[_rex__keys] )) || _rex__keys() {
+  # Keys use rex's key binding syntax: modifiers joined with +, a key name, or
+  # a physical key in brackets such as [KeyQ].
+  local -a modifiers keys
+  modifiers=( ctrl alt shift super )
+  keys=(
+    enter tab escape backspace delete insert space home end page_up page_down
+    up down left right f1 f2 f3 f4 f5 f6 f7 f8 f9 f10 f11 f12
+  )
+  compset -P '*+'
+  _alternative \
+    'modifiers:modifier:compadd -S + -q -a modifiers' \
+    'keys:key:compadd -a keys'
+}
+
+(( $+functions[_rex__json_arg] )) || _rex__json_arg() {
+  # A JSON object, @FILE to read one, or - for standard input. Only the @FILE
+  # form has anything to complete; offering a lone "-" would insert it.
+  if compset -P '@'; then
+    _files
+    return
+  fi
+  _message -e json 'JSON object, @file, or - for standard input'
+  return 1
+}
+
+(( $+functions[_rex__forward_targets] )) || _rex__forward_targets() {
+  _alternative \
+    'blocks:terminal block:_rex__blocks' \
+    'targets:target:_message -e targets "URL, host:port, or port"'
+}
+
+function _rex() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+  local -a _rex_words=( "${words[@]}" )
+  local _rex_cur=$CURRENT _rex_prog=${words[1]}
+
+  local -a global_opts
+  global_opts=(
+    '(--autostart)--autostart=-[start a missing local server (default true)]:bool:(true false)'
+    '(-C --client)'{-C+,--client=}'[act on client CLIENT, given as a label or ID]:client: _rex__clients'
+    '(--color)--color=[set color WHEN to auto, always, or never (default auto)]:when:(auto always never)'
+    '(-S --server)'{-S+,--server=}'[connect to SERVER, a host'\''s label or a server address (a value with a port is always an address)]:server: _rex__servers'
+    '(--timeout)--timeout=[limit each connection and nonstreaming request to DURATION (default 10s)]:duration (such as 30s or 10m):'
+    '*'{-v,--verbose}'[increase diagnostic verbosity (repeatable)]'
+    '(- *)'{-h,--help}'[show help for the command]'
+  )
+
+  # `(-)` ends option parsing at the command word, so a global flag typed
+  # after the command (`rex run -v --sp`) belongs to that command and its
+  # own options stay offered. Every handler adds $global_opts again.
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'new:Create a session'
+        'ls:List sessions'
+        'run:Run a command in a new block'
+        'split:Split the focused block'
+        'do:Perform an action or run a Lua script'
+        'send:Send input to a terminal'
+        'send-key:Send key presses to a terminal'
+        'capture:Print a terminal'\''s screen and scrollback'
+        'kill:Kill sessions'
+        'open:Open URLs and files on the Rex client'\''s machine'
+        'cp:Copy files to or from a server'
+        'forward:Forward TCP ports and Unix sockets'
+        'focus:Focus a block or window'
+        'zoom:Zoom a block to fill its window'
+        'move:Move a block next to another'
+        'swap:Swap two blocks'
+        'resize:Resize a block'
+        'session:Manage sessions'
+        'window:Manage windows'
+        'block:Manage blocks'
+        'client:Manage clients'
+        'events:Stream server events'
+        'wait:Wait for a block, window, or session to end'
+        'api:Inspect and call the server API'
+        'actions:List the actions a client or the server offers'
+        'server:Manage the Rex server'
+        'config:Work with Rex'\''s config file'
+        'keymap:Show what each key does'
+        'login-server:Run the multi-account login server'
+        'hosts:List and change the hosts you connect to'
+        'whoami:Show your identity, server, and Rex location'
+        'completion:Generate shell completion'
+        'terminfo:Set up and report Rex'\''s terminal type'
+        'skill:Set up agents to use Rex'
+        'microphone:Send audio to the server machine'\''s microphone'
+        'speaker:Hear what plays on the server machine'\''s speaker'
+        'help:Help about any command'
+        'version:Print version information'
+        'serve:(hidden) Run a foreground server; same as rex server run'
+        'home:(hidden) Show or choose your home server'
+        'pair:(hidden) Pair a device with this server'
+        'list:(alias of ls)'
+        'fwd:(alias of forward)'
+      )
+      _describe -t commands 'rex command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-$words[1]:
+      case $words[1] in
+        new)
+          _rex__new && ret=0
+          ;;
+        list|ls)
+          _rex__ls && ret=0
+          ;;
+        run)
+          _rex__run && ret=0
+          ;;
+        split)
+          _rex__split && ret=0
+          ;;
+        do)
+          _rex__do && ret=0
+          ;;
+        send)
+          _rex__send && ret=0
+          ;;
+        send-key)
+          _rex__send_key && ret=0
+          ;;
+        capture)
+          _rex__capture && ret=0
+          ;;
+        kill)
+          _rex__kill && ret=0
+          ;;
+        open)
+          _rex__open && ret=0
+          ;;
+        cp)
+          _rex__cp && ret=0
+          ;;
+        forward|fwd)
+          _rex__forward && ret=0
+          ;;
+        focus)
+          _rex__focus && ret=0
+          ;;
+        zoom)
+          _rex__zoom && ret=0
+          ;;
+        move)
+          _rex__move && ret=0
+          ;;
+        swap)
+          _rex__swap && ret=0
+          ;;
+        resize)
+          _rex__resize && ret=0
+          ;;
+        session)
+          _rex__session && ret=0
+          ;;
+        window)
+          _rex__window && ret=0
+          ;;
+        block)
+          _rex__block && ret=0
+          ;;
+        client)
+          _rex__client && ret=0
+          ;;
+        events)
+          _rex__events && ret=0
+          ;;
+        wait)
+          _rex__wait && ret=0
+          ;;
+        api)
+          _rex__api && ret=0
+          ;;
+        actions)
+          _rex__actions && ret=0
+          ;;
+        server)
+          _rex__server && ret=0
+          ;;
+        config)
+          _rex__config && ret=0
+          ;;
+        keymap)
+          _rex__keymap && ret=0
+          ;;
+        login-server)
+          _rex__login_server && ret=0
+          ;;
+        hosts)
+          _rex__hosts && ret=0
+          ;;
+        whoami)
+          _rex__whoami && ret=0
+          ;;
+        completion)
+          _rex__completion && ret=0
+          ;;
+        terminfo)
+          _rex__terminfo && ret=0
+          ;;
+        skill)
+          _rex__skill && ret=0
+          ;;
+        microphone)
+          _rex__microphone && ret=0
+          ;;
+        speaker)
+          _rex__speaker && ret=0
+          ;;
+        help)
+          _rex__help && ret=0
+          ;;
+        version)
+          _rex__version && ret=0
+          ;;
+        serve)
+          _rex__serve && ret=0
+          ;;
+        home)
+          _rex__home && ret=0
+          ;;
+        pair)
+          _rex__pair && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__new] )) || _rex__new() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-c --cwd)'{-c+,--cwd=}'[start the terminal in directory DIR]:dir:_files -/'
+    '(--keep-open)--keep-open[keep the terminal open after its command exits]'
+    '(--shell)--shell=[run COMMAND through SHELL'\''s login environment (none starts it directly)]:shell: _rex__shells'
+    '(--interactive)--interactive[also read the shell'\''s interactive startup files, such as ~/.zshrc]'
+    '*--env=[set NAME=VALUE, or copy NAME from this shell (repeatable, saved with the terminal, not for secrets)]:name:_parameters'
+    '(--window)--window=[label the first window LABEL]:label:'
+    '(--json)--json[output the created session as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::session label:' \
+    '*:::command:_normal' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__ls] )) || _rex__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output sessions as JSON]'
+    '(-q --quiet)'{-q,--quiet}'[print IDs only, one per line]'
+    '(--short)--short[show short IDs (--short=false shows full IDs) (default true)]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__run] )) || _rex__run() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--split)--split=[place the new block in DIRECTION relative to the anchor (right, left, above, or below)]:direction:(right left above below)'
+    '(--ratio)--ratio=[give the new block PCT percent of the split (default 50)]:percent (1-99):'
+    '(-b --block)'{-b+,--block=}'[use BLOCK as the split anchor (defaults to focused)]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(-c --cwd)'{-c+,--cwd=}'[start the terminal in directory DIR]:dir:_files -/'
+    '(--keep-open)--keep-open[keep the terminal open after its command exits]'
+    '(--shell)--shell=[run COMMAND through SHELL'\''s login environment (none starts it directly)]:shell: _rex__shells'
+    '(--interactive)--interactive[also read the shell'\''s interactive startup files, such as ~/.zshrc]'
+    '*--env=[set NAME=VALUE, or copy NAME from this shell (repeatable, saved with the terminal, not for secrets)]:name:_parameters'
+    '(--label)--label=[set the new block label to TEXT]:text:'
+    '(--focus)--focus=-[focus the new block (default true)]:bool:(true false)'
+    '(--json)--json[output the creation result as JSON]'
+    '(--wait)--wait[wait and return the terminal child'\''s exit status]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:::command:_normal' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__split] )) || _rex__split() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--split)--split=[place the new block in DIRECTION relative to the anchor (right, left, above, or below) (default right)]:direction:(right left above below)'
+    '(--ratio)--ratio=[give the new block PCT percent of the split (default 50)]:percent (1-99):'
+    '(-b --block)'{-b+,--block=}'[use BLOCK as the split anchor (defaults to focused)]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(-c --cwd)'{-c+,--cwd=}'[start the terminal in directory DIR]:dir:_files -/'
+    '(--keep-open)--keep-open[keep the terminal open after its command exits]'
+    '(--shell)--shell=[run COMMAND through SHELL'\''s login environment (none starts it directly)]:shell: _rex__shells'
+    '(--interactive)--interactive[also read the shell'\''s interactive startup files, such as ~/.zshrc]'
+    '*--env=[set NAME=VALUE, or copy NAME from this shell (repeatable, saved with the terminal, not for secrets)]:name:_parameters'
+    '(--label)--label=[set the new block label to TEXT]:text:'
+    '(--focus)--focus=-[focus the new block (default true)]:bool:(true false)'
+    '(--json)--json[output the creation result as JSON]'
+    '(--wait)--wait[wait and return the terminal child'\''s exit status]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:::command:_normal' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__do] )) || _rex__do() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--args)--args=[pass the arguments as a JSON object (@FILE, or - for stdin)]:json: _rex__json_arg'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-b --block)'{-b+,--block=}'[apply the action to BLOCK (default: the focused block)]:block: _rex__blocks'
+    '(--origin)--origin=[report the origin as ORIGIN: key, palette, api, or cli (default cli)]:origin:(key palette api cli)'
+    '(-e --eval)'{-e+,--eval=}'[run CODE as a Lua script]:code:'
+    '(-a --action)'{-a+,--action=}'[run the action NAME that the script defines]:name:'
+    '(--all)--all[listen for events from every session]'
+    '(--for)--for=[stop listening for events after DURATION]:duration (such as 30s or 10m):'
+    '(--fail-fast)--fail-fast[exit at the first rex.on handler that fails]'
+    '(--json)--json[print the result as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:action or script: _rex__do_targets' \
+    '*:argument (KEY=VALUE):' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__send] )) || _rex__send() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[send to block BLOCK]:block: _rex__blocks'
+    '(--submit)--submit[paste TEXT, then press Enter]'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::text:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__send_key] )) || _rex__send_key() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[send to block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--action)--action=[send one ACTION for each key: press, release, or repeat]:action:(press release repeat)'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:key: _rex__keys' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__capture] )) || _rex__capture() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[select block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--format)--format=[output FORMAT: text, html, or vt (default text)]:format:(text html vt)'
+    '(--trim)--trim[remove trailing blank lines]'
+    '(--unwrap)--unwrap[join soft-wrapped lines]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__kill] )) || _rex__kill() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '*:session: _rex__sessions' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__open] )) || _rex__open() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '*:URL or file:_files' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__cp] )) || _rex__cp() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-r --recursive)'{-r,--recursive}'[copy directories and everything in them]'
+    '(--progress)--progress[show how far the copy has got, on standard error]'
+    '(-s --session)'{-s+,--session=}'[keep the copy'\''s block in session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:path (\:path for one on the server):_files' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__forward] )) || _rex__forward() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'new:Forward ports and sockets until interrupted'
+        'open:Forward a local port to a server-side target and open it'
+        'share:Forward a server port to a target on this machine'\''s side'
+        'ssh-agent:Forward this machine'\''s SSH agent to a session'\''s terminals'
+        'ls:List forwards'
+        'close:Close forwards'
+        'list:(alias of ls)'
+      )
+      _describe -t commands 'rex forward command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-forward-$words[1]:
+      case $words[1] in
+        new)
+          _rex__forward__new && ret=0
+          ;;
+        open)
+          _rex__forward__open && ret=0
+          ;;
+        share)
+          _rex__forward__share && ret=0
+          ;;
+        ssh-agent)
+          _rex__forward__ssh_agent && ret=0
+          ;;
+        list|ls)
+          _rex__forward__ls && ret=0
+          ;;
+        close)
+          _rex__forward__close && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__forward__new] )) || _rex__forward__new() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '*'{-L+,--local=}'[listen here on port or socket and connect to host:hostport or socket from the server]:\[bind_address\:\]port\:host\:hostport, or a socket path on either side:'
+    '*'{-R+,--remote=}'[listen on the server on port or socket and connect to host:hostport or socket from here]:\[bind_address\:\]port\:host\:hostport, or a socket path on either side:'
+    '(-s --session)'{-s+,--session=}'[keep the forwards'\'' blocks in session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__forward__open] )) || _rex__forward__open() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --bind)'{-b+,--bind=}'[listen on ADDRESS (* means every interface) (default 127.0.0.1)]:address (* for every interface):'
+    '(-p --port)'{-p+,--port=}'[listen on PORT (0 picks a free port)]:port (0 picks a free port):'
+    '(-s --session)'{-s+,--session=}'[keep the forward'\''s block in session SESSION]:session: _rex__sessions'
+    '(--url-only --no-open)--url-only[print the URL without opening it]'
+    '(--url-only --no-open)--no-open[(hidden alias for --url-only) print the URL without opening it]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:target (URL, [host\:]port, or block): _rex__forward_targets' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__forward__share] )) || _rex__forward__share() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --bind)'{-b+,--bind=}'[listen on ADDRESS (* means every interface) (default 127.0.0.1)]:address (* for every interface):'
+    '(-p --port)'{-p+,--port=}'[listen on PORT (0 picks a free port)]:port (0 picks a free port):'
+    '(-s --session)'{-s+,--session=}'[keep the forward'\''s block in session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:target (URL or [host\:]port):' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__forward__ssh_agent] )) || _rex__forward__ssh_agent() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--agent)--agent=[forward the agent listening on socket PATH instead of the one SSH_AUTH_SOCK names]:path:_files'
+    '(-s --session)'{-s+,--session=}'[forward the agent to the terminals in session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__forward__ls] )) || _rex__forward__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-A --all)'{-A,--all}'[list forwards in every session]'
+    '(--json)--json[output forwards as JSON]'
+    '(-q --quiet)'{-q,--quiet}'[print IDs only, one per line]'
+    '(--short)--short[show short IDs (--short=false shows full IDs) (default true)]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__forward__close] )) || _rex__forward__close() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(--orphaned)--orphaned[close every orphaned forward in the session]'
+    '(--all)--all[close every forward in the session]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:forward: _rex__forwards' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__focus] )) || _rex__focus() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--wrap)--wrap[continue from the other side at the edge]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:target or direction: _rex__focus_targets' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__zoom] )) || _rex__zoom() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[select block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--on)--on[enable zoom]'
+    '(--off)--off[disable zoom]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__move] )) || _rex__move() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--ratio)--ratio=[give the moved block PCT percent of the split (default 50)]:percent (1-99):'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*: : _rex__move_args' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__swap] )) || _rex__swap() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:block: _rex__blocks' \
+    '2:other block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__resize] )) || _rex__resize() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1::block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__session] )) || _rex__session() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'new:Create a session'
+        'ls:List sessions'
+        'inspect:Inspect a session'
+        'rename:Rename a session'
+        'move:Move a session'
+        'kill:Kill sessions'
+        'list:(alias of ls)'
+      )
+      _describe -t commands 'rex session command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-session-$words[1]:
+      case $words[1] in
+        new)
+          _rex__session__new && ret=0
+          ;;
+        list|ls)
+          _rex__session__ls && ret=0
+          ;;
+        inspect)
+          _rex__session__inspect && ret=0
+          ;;
+        rename)
+          _rex__session__rename && ret=0
+          ;;
+        move)
+          _rex__session__move && ret=0
+          ;;
+        kill)
+          _rex__session__kill && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__session__new] )) || _rex__session__new() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-c --cwd)'{-c+,--cwd=}'[start the terminal in directory DIR]:dir:_files -/'
+    '(--keep-open)--keep-open[keep the terminal open after its command exits]'
+    '(--shell)--shell=[run COMMAND through SHELL'\''s login environment (none starts it directly)]:shell: _rex__shells'
+    '(--interactive)--interactive[also read the shell'\''s interactive startup files, such as ~/.zshrc]'
+    '*--env=[set NAME=VALUE, or copy NAME from this shell (repeatable, saved with the terminal, not for secrets)]:name:_parameters'
+    '(--window)--window=[label the first window LABEL]:label:'
+    '(--json)--json[output the created session as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::session label:' \
+    '*:::command:_normal' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__session__ls] )) || _rex__session__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output sessions as JSON]'
+    '(-q --quiet)'{-q,--quiet}'[print IDs only, one per line]'
+    '(--short)--short[show short IDs (--short=false shows full IDs) (default true)]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__session__inspect] )) || _rex__session__inspect() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output session information as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::session: _rex__sessions' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__session__rename] )) || _rex__session__rename() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1:session, or the new label: _rex__sessions' \
+    '2::label:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__session__move] )) || _rex__session__move() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--before)--before=[move immediately before session S]:s: _rex__sessions'
+    '(--after)--after=[move immediately after session S]:s: _rex__sessions'
+    '(--index)--index=[move to one-based position N]:number:'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::session: _rex__sessions' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__session__kill] )) || _rex__session__kill() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '*:session: _rex__sessions' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window] )) || _rex__window() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'new:Create a window'
+        'ls:List windows'
+        'inspect:Inspect a window'
+        'focus:Focus a window'
+        'move:Move a window'
+        'rename:Rename a window'
+        'close:Close windows'
+        'list:(alias of ls)'
+      )
+      _describe -t commands 'rex window command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-window-$words[1]:
+      case $words[1] in
+        new)
+          _rex__window__new && ret=0
+          ;;
+        list|ls)
+          _rex__window__ls && ret=0
+          ;;
+        inspect)
+          _rex__window__inspect && ret=0
+          ;;
+        focus)
+          _rex__window__focus && ret=0
+          ;;
+        move)
+          _rex__window__move && ret=0
+          ;;
+        rename)
+          _rex__window__rename && ret=0
+          ;;
+        close)
+          _rex__window__close && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__window__new] )) || _rex__window__new() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-c --cwd)'{-c+,--cwd=}'[start the terminal in directory DIR]:dir:_files -/'
+    '(--keep-open)--keep-open[keep the terminal open after its command exits]'
+    '(--shell)--shell=[run COMMAND through SHELL'\''s login environment (none starts it directly)]:shell: _rex__shells'
+    '(--interactive)--interactive[also read the shell'\''s interactive startup files, such as ~/.zshrc]'
+    '*--env=[set NAME=VALUE, or copy NAME from this shell (repeatable, saved with the terminal, not for secrets)]:name:_parameters'
+    '(--focus)--focus=-[make the new window active (--focus=false leaves the current window active) (default true)]:bool:(true false)'
+    '(--json)--json[output the created window as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::window label:' \
+    '*:::command:_normal' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window__ls] )) || _rex__window__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-A --all)'{-A,--all}'[list windows in every session]'
+    '(--json)--json[output windows as JSON]'
+    '(-q --quiet)'{-q,--quiet}'[print IDs only, one per line]'
+    '(--short)--short[show short IDs (--short=false shows full IDs) (default true)]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window__inspect] )) || _rex__window__inspect() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(--json)--json[output window information as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::window: _rex__windows' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window__focus] )) || _rex__window__focus() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(--wrap)--wrap[wrap next and prev at the ends]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::window: _rex__window_targets' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window__move] )) || _rex__window__move() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--before)--before=[move immediately before window W]:w: _rex__windows'
+    '(--after)--after=[move immediately after window W]:w: _rex__windows'
+    '(--index)--index=[move to one-based position N]:number:'
+    '(--to)--to=[move to SESSION, keeping the window'\''s blocks running]:session: _rex__sessions'
+    '(--focus)--focus=-[with --to, make the window active in its new session]:bool:(true false)'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::window: _rex__windows' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window__rename] )) || _rex__window__rename() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:window, or the new label: _rex__windows' \
+    '2::label:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__window__close] )) || _rex__window__close() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:window: _rex__windows' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block] )) || _rex__block() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'new:Create a block'
+        'ls:List blocks'
+        'inspect:Inspect a block'
+        'focus:Focus a block'
+        'types:List block types'
+        'send:Send input to a terminal'
+        'send-key:Send key presses to a terminal'
+        'capture:Print a terminal'\''s screen and scrollback'
+        'zoom:Zoom a block to fill its window'
+        'move:Move a block next to another'
+        'swap:Swap two blocks'
+        'stream:Stream block data'
+        'call:Call a block method'
+        'rename:Rename a block'
+        'close:Close blocks'
+        'list:(alias of ls)'
+      )
+      _describe -t commands 'rex block command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-block-$words[1]:
+      case $words[1] in
+        new)
+          _rex__block__new && ret=0
+          ;;
+        list|ls)
+          _rex__block__ls && ret=0
+          ;;
+        inspect)
+          _rex__block__inspect && ret=0
+          ;;
+        focus)
+          _rex__block__focus && ret=0
+          ;;
+        types)
+          _rex__block__types && ret=0
+          ;;
+        send)
+          _rex__block__send && ret=0
+          ;;
+        send-key)
+          _rex__block__send_key && ret=0
+          ;;
+        capture)
+          _rex__block__capture && ret=0
+          ;;
+        zoom)
+          _rex__block__zoom && ret=0
+          ;;
+        move)
+          _rex__block__move && ret=0
+          ;;
+        swap)
+          _rex__block__swap && ret=0
+          ;;
+        stream)
+          _rex__block__stream && ret=0
+          ;;
+        call)
+          _rex__block__call && ret=0
+          ;;
+        rename)
+          _rex__block__rename && ret=0
+          ;;
+        close)
+          _rex__block__close && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__block__new] )) || _rex__block__new() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1:flavor: _rex__flavors' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__ls] )) || _rex__block__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(-A --all)'{-A,--all}'[list blocks in every session]'
+    '(--json)--json[output blocks as JSON]'
+    '(-q --quiet)'{-q,--quiet}'[print IDs only, one per line]'
+    '(--short)--short[show short IDs (--short=false shows full IDs) (default true)]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__inspect] )) || _rex__block__inspect() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--json)--json[output block information as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__focus] )) || _rex__block__focus() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__types] )) || _rex__block__types() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output block types as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__send] )) || _rex__block__send() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[send to block BLOCK]:block: _rex__blocks'
+    '(--submit)--submit[paste TEXT, then press Enter]'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::text:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__send_key] )) || _rex__block__send_key() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[send to block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--action)--action=[send one ACTION for each key: press, release, or repeat]:action:(press release repeat)'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:key: _rex__keys' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__capture] )) || _rex__block__capture() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[select block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--format)--format=[output FORMAT: text, html, or vt (default text)]:format:(text html vt)'
+    '(--trim)--trim[remove trailing blank lines]'
+    '(--unwrap)--unwrap[join soft-wrapped lines]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__zoom] )) || _rex__block__zoom() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[select block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--on)--on[enable zoom]'
+    '(--off)--off[disable zoom]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__move] )) || _rex__block__move() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--ratio)--ratio=[give the moved block PCT percent of the split (default 50)]:percent (1-99):'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*: : _rex__move_args' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__swap] )) || _rex__block__swap() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:block: _rex__blocks' \
+    '2:other block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__stream] )) || _rex__block__stream() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1:block: _rex__blocks' \
+    '2::data reference:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__call] )) || _rex__block__call() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-b --block)'{-b+,--block=}'[select block BLOCK]:block: _rex__blocks'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:method: _rex__block_methods' \
+    '2::arguments (JSON, @file, or -): _rex__json_arg' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__rename] )) || _rex__block__rename() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:block, or the new label: _rex__blocks' \
+    '2::label:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__block__close] )) || _rex__block__close() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:block: _rex__blocks' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__client] )) || _rex__client() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'ls:List clients'
+        'inspect:Inspect a client'
+        'list:(alias of ls)'
+      )
+      _describe -t commands 'rex client command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-client-$words[1]:
+      case $words[1] in
+        list|ls)
+          _rex__client__ls && ret=0
+          ;;
+        inspect)
+          _rex__client__inspect && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__client__ls] )) || _rex__client__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(--all)--all[include command line clients]'
+    '(--json)--json[output clients as JSON]'
+    '(-q --quiet)'{-q,--quiet}'[print IDs only, one per line]'
+    '(--short)--short[show short IDs (--short=false shows full IDs) (default true)]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__client__inspect] )) || _rex__client__inspect() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the client and its actions as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::client: _rex__clients' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__events] )) || _rex__events() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(--all)--all[follow every server event, including clients joining, leaving, and changing]'
+    '(--json)--json[output events as newline-delimited JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__wait] )) || _rex__wait() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(-w --window)'{-w+,--window=}'[use window WINDOW]:window: _rex__windows'
+    '(--for)--for=[give up after DURATION]:duration (such as 30s or 10m):'
+    '(--json)--json[output the terminating payload as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:target: _rex__wait_targets' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__api] )) || _rex__api() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'call:Call a server API method'
+        'list:List server API methods'
+        'describe:Describe a server API method'
+        'ls:(alias of list)'
+      )
+      _describe -t commands 'rex api command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-api-$words[1]:
+      case $words[1] in
+        call)
+          _rex__api__call && ret=0
+          ;;
+        list|ls)
+          _rex__api__list && ret=0
+          ;;
+        describe)
+          _rex__api__describe && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__api__call] )) || _rex__api__call() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:method: _rex__api_methods' \
+    '2::arguments (JSON, @file, or -): _rex__json_arg' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__api__list] )) || _rex__api__list() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-q --quiet)'{-q,--quiet}'[print method names only]'
+    '(--json)--json[output the API help document as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__api__describe] )) || _rex__api__describe() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the method description as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:method: _rex__api_methods' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__actions] )) || _rex__actions() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output actions as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server] )) || _rex__server() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'run:Run a foreground server'
+        'start:Start a persistent server'
+        'status:Show server status'
+        'device-policy:Show the device policy on this machine'
+        'logs:Show detached server logs'
+        'tailscale:Manage the server'\''s Tailscale node'
+        'stop:Stop the server'
+        'install:Start your server at boot and keep it running'
+        'uninstall:Stop starting your server on its own'
+      )
+      _describe -t commands 'rex server command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-server-$words[1]:
+      case $words[1] in
+        run)
+          _rex__server__run && ret=0
+          ;;
+        start)
+          _rex__server__start && ret=0
+          ;;
+        status)
+          _rex__server__status && ret=0
+          ;;
+        device-policy)
+          _rex__server__device_policy && ret=0
+          ;;
+        logs)
+          _rex__server__logs && ret=0
+          ;;
+        tailscale)
+          _rex__server__tailscale && ret=0
+          ;;
+        stop)
+          _rex__server__stop && ret=0
+          ;;
+        install)
+          _rex__server__install && ret=0
+          ;;
+        uninstall)
+          _rex__server__uninstall && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__server__run] )) || _rex__server__run() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--listen)--listen=[listen on ENDPOINT (default: the local Rex Unix socket, or the Rex named pipe on Windows)]:endpoint: _rex__endpoints'
+    '*--extra-listen=[also listen on unix, http, tailnet, tailnet-serve, or login-server ENDPOINT (repeatable, but not tailnet-serve or login-server on Windows)]:endpoint: _rex__endpoints'
+    '(--socket-mode)--socket-mode=[set Unix socket permissions to MODE, owner and group bits only (default 0600, not available on Windows)]:mode (such as 0600):'
+    '(--allow-anonymous)--allow-anonymous[admit anonymous callers on plain TCP listeners (every connection gets full access)]'
+    '(--tailnet-allow-identified)--tailnet-allow-identified[admit every identified caller through the host'\''s tailscaled (default: node owner)]'
+    '(--tailscaled-socket)--tailscaled-socket=[use the tailscaled LocalAPI socket at PATH (default: platform socket)]:path:_files'
+    '(--tailscale-allow-tailnet-members)--tailscale-allow-tailnet-members[allow any tailnet member permitted by ACLs to reach Rex]'
+    '(--exit-empty)--exit-empty[stop when no sessions or control connections remain]'
+    '*--websocket-origin-pattern=[allow browser WebSockets from cross-origin PATTERN (repeatable)]:pattern:'
+    '*--block-dir=[discover executable block plugins in DIR (repeatable)]:dir:_files -/'
+    '(--block-plugin-reload)--block-plugin-reload[reload block plugins after source changes]'
+    '(--state-dir)--state-dir=[store persistent server state below DIR]:dir:_files -/'
+    '(--restore)--restore=-[restore the saved sessions (false starts without them and saves nothing) (default true)]:bool:(true false)'
+    '(--no-fs)--no-fs[leave out the fs block, so that clients cannot copy files to or from this machine with rex cp]'
+    '(--config)--config=[read the config file at PATH (default: REX_CONFIG, else rex/init.lua in the config directory)]:path:_files -g '*.lua(-.)''
+    '(--max-sessions)--max-sessions=[refuse new sessions once the server holds N (0 for no limit) (default 64)]:number:'
+    '(--max-blocks)--max-blocks=[refuse new blocks once the server holds N across all sessions (0 for no limit) (default 1024)]:number:'
+    '(--max-windows)--max-windows=[refuse new windows once a session holds N (0 for no limit) (default 64)]:number:'
+    '(--max-panes)--max-panes=[refuse new panes once a window holds N (0 for no limit) (default 64)]:number:'
+    '(--tailscale)--tailscale[also serve the API over the tailnet as an embedded tsnet node]'
+    '(--tailscale-hostname)--tailscale-hostname=[tailnet device NAME for --tailscale (default rex)]:name:'
+    '(--tailscale-control-url)--tailscale-control-url=[register the tailnet node with the control server at URL, such as Headscale]:url:_urls'
+    '(--tailscale-auth-key-file)--tailscale-auth-key-file=[enroll --tailscale with the one-time auth key read from FILE ('\''-'\'' for stdin)]:file:_files'
+    '*--tailscale-advertise-tag=[advertise ACL TAG (tag:name) when --tailscale enrolls the node (repeatable)]:tag (tag\:name):'
+    '(--log-format)--log-format=[write server logs as FORMAT: text or json (default text)]:format:(text json)'
+    '(--log-level)--log-level=[log at LEVEL and above: debug, info, warn, or error (default info, or debug if -v is given without this flag)]:level:(debug info warn error)'
+    '(--log-max-size)--log-max-size=[empty the log file on stderr before it grows past SIZE, such as 50MiB (0 disables)]:size (such as 50MiB):'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__start] )) || _rex__server__start() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '*--extra-listen=[also listen on unix, http, tailnet, tailnet-serve, or login-server ENDPOINT (repeatable, but not tailnet-serve or login-server on Windows)]:endpoint: _rex__endpoints'
+    '(--socket-mode)--socket-mode=[set Unix socket permissions to MODE, owner and group bits only (default 0600, not available on Windows)]:mode (such as 0600):'
+    '(--allow-anonymous)--allow-anonymous[admit anonymous callers on plain TCP listeners (every connection gets full access)]'
+    '(--tailnet-allow-identified)--tailnet-allow-identified[admit every identified caller through the host'\''s tailscaled (default: node owner)]'
+    '(--tailscaled-socket)--tailscaled-socket=[use the tailscaled LocalAPI socket at PATH (default: platform socket)]:path:_files'
+    '*--websocket-origin-pattern=[allow browser WebSockets from cross-origin PATTERN (repeatable)]:pattern:'
+    '*--block-dir=[discover executable block plugins in DIR (repeatable)]:dir:_files -/'
+    '(--block-plugin-reload)--block-plugin-reload[reload block plugins after source changes]'
+    '(--state-dir)--state-dir=[store persistent server state below DIR]:dir:_files -/'
+    '(--restore)--restore=-[restore the saved sessions (false starts without them and saves nothing) (default true)]:bool:(true false)'
+    '(--config)--config=[read the config file at PATH (default: REX_CONFIG, else rex/init.lua in the config directory)]:path:_files -g '*.lua(-.)''
+    '(--max-sessions)--max-sessions=[refuse new sessions once the server holds N (0 for no limit) (default 64)]:number:'
+    '(--max-blocks)--max-blocks=[refuse new blocks once the server holds N across all sessions (0 for no limit) (default 1024)]:number:'
+    '(--max-windows)--max-windows=[refuse new windows once a session holds N (0 for no limit) (default 64)]:number:'
+    '(--max-panes)--max-panes=[refuse new panes once a window holds N (0 for no limit) (default 64)]:number:'
+    '(--tailscale-allow-tailnet-members)--tailscale-allow-tailnet-members[allow any tailnet member permitted by ACLs to reach Rex]'
+    '(--tailscale)--tailscale[also serve the API over the tailnet as an embedded tsnet node]'
+    '(--tailscale-hostname)--tailscale-hostname=[tailnet device NAME for --tailscale (default rex)]:name:'
+    '(--tailscale-control-url)--tailscale-control-url=[register the tailnet node with the control server at URL, such as Headscale]:url:_urls'
+    '(--tailscale-auth-key-file)--tailscale-auth-key-file=[enroll --tailscale with the one-time auth key read from FILE]:file:_files'
+    '*--tailscale-advertise-tag=[advertise ACL TAG (tag:name) when --tailscale enrolls the node (repeatable)]:tag (tag\:name):'
+    '(--log-format)--log-format=[write server logs as FORMAT: text or json (default text)]:format:(text json)'
+    '(--log-level)--log-level=[log at LEVEL and above: debug, info, warn, or error (default info, or debug if -v is given without this flag)]:level:(debug info warn error)'
+    '(--log-max-size)--log-max-size=[limit the active detached log to SIZE by clearing old contents (0 disables) (default 50MiB)]:size (such as 50MiB):'
+    '*--env=[pass environment variable NAME or NAME=VALUE to a new server (repeatable)]:name:_parameters'
+    '(--elevated)--elevated[keep the administrator rights of a terminal opened with Run as administrator, and admit only programs with them (Windows only)]'
+    '(--json)--json[output server information as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__status] )) || _rex__server__status() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output server information as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__device_policy] )) || _rex__server__device_policy() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the policy as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__logs] )) || _rex__server__logs() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--follow)--follow[follow appended log output until the server stops]'
+    '(--state-dir)--state-dir=[read server logs below DIR]:dir:_files -/'
+    '(-n --lines)'{-n+,--lines=}'[show the newest N log lines (default 200)]:number:'
+    '(--all)--all[show the entire available detached log]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale] )) || _rex__server__tailscale() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'on:Serve the API over the tailnet'
+        'off:Stop serving the API over the tailnet'
+        'logout:Sign out of Tailscale and stop tailnet serving'
+        'login:Request a Tailscale sign-in link'
+        'rename:Rename the enabled Tailscale node'
+        'pair:Show a QR code to pair another device'
+      )
+      _describe -t commands 'rex server tailscale command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-server-tailscale-$words[1]:
+      case $words[1] in
+        on)
+          _rex__server__tailscale__on && ret=0
+          ;;
+        off)
+          _rex__server__tailscale__off && ret=0
+          ;;
+        logout)
+          _rex__server__tailscale__logout && ret=0
+          ;;
+        login)
+          _rex__server__tailscale__login && ret=0
+          ;;
+        rename)
+          _rex__server__tailscale__rename && ret=0
+          ;;
+        pair)
+          _rex__server__tailscale__pair && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale__on] )) || _rex__server__tailscale__on() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--hostname)--hostname=[tailnet device NAME when this call starts the node (defaults to the server'\''s configured name)]:name:'
+    '(--allow-tailnet-members)--allow-tailnet-members[allow any caller admitted by the tailnet instead of only this node'\''s owner]'
+    '(--auth-key-file)--auth-key-file=[enroll a new node with the one-time tailscale auth key read from FILE ('\''-'\'' for stdin)]:file:_files'
+    '*--advertise-tag=[advertise ACL TAG (tag:name) when this call enrolls a new node (repeatable)]:tag (tag\:name):'
+    '(--control-url)--control-url=[register a node this call starts with the control server at URL, such as Headscale]:url:_urls'
+    '(--outbound)--outbound[also let commands and apps on this machine reach tailnet hosts through the node]'
+    '(--json)--json[output the resulting state as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale__off] )) || _rex__server__tailscale__off() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the resulting state as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale__logout] )) || _rex__server__tailscale__logout() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the resulting state as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale__login] )) || _rex__server__tailscale__login() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the resulting state as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale__rename] )) || _rex__server__tailscale__rename() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the resulting state as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:node name:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__tailscale__pair] )) || _rex__server__tailscale__pair() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the address as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__stop] )) || _rex__server__stop() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--discard)--discard[delete the saved sessions once the server has stopped]'
+    '(--if-idle)--if-idle[stop only if the server has no sessions and no other connected clients]'
+    '(--state-dir)--state-dir=[find the saved sessions for --discard below DIR]:dir:_files -/'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__install] )) || _rex__server__install() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--user)--user[start the server when you sign in and stop it when you sign out, instead of at boot]'
+    '(--json)--json[output what the command did as JSON]'
+    '(--package)--package[over ssh, install the Rex package for the whole machine through sudo]'
+    '(--label)--label=[over ssh, add the machine to your hosts as LABEL (default its host name)]:label:'
+    '(--channel)--channel=[over ssh, install from the release channel NAME: stable, preview, or snapshot]:name:(stable preview snapshot)'
+    '(--yes)--yes[over ssh, answer yes to every question]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::endpoint (ssh\://[USER@]HOST[\:PORT]):_ssh_hosts' \
+    '*::server flag:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__server__uninstall] )) || _rex__server__uninstall() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--user)--user[undo a rex server install --user]'
+    '(--json)--json[output what the command did as JSON]'
+    '(--yes)--yes[over ssh, answer yes to every question]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::endpoint (ssh\://[USER@]HOST[\:PORT]):_ssh_hosts' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__config] )) || _rex__config() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'check:Load the config file and report what it found'
+        'reload:Make the server read the config file again'
+      )
+      _describe -t commands 'rex config command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-config-$words[1]:
+      case $words[1] in
+        check)
+          _rex__config__check && ret=0
+          ;;
+        reload)
+          _rex__config__reload && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__config__check] )) || _rex__config__check() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the result as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1::config file:_files -g "*.lua(-.)"' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__config__reload] )) || _rex__config__reload() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the result as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__keymap] )) || _rex__keymap() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--request)--request=[send the client.keymap request in FILE ("-" reads stdin)]:file:_files'
+    '(--json)--json[output the response as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__login_server] )) || _rex__login_server() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--listen)--listen=[listen on the root-only Unix ENDPOINT (default: unix://RUNTIME-ROOT/login-server.sock)]:endpoint: _rex__endpoints'
+    '*--extra-listen=[also listen on unix, http, tailnet, or tailnet-serve ENDPOINT (repeatable)]:endpoint: _rex__endpoints'
+    '(--allow-anonymous)--allow-anonymous[admit anonymous callers on plain TCP listeners (every connection gets full access)]'
+    '(--tailscaled-socket)--tailscaled-socket=[use the tailscaled LocalAPI socket at PATH (default: platform socket)]:path:_files'
+    '(--accounts)--accounts=[map callers to accounts with the HuJSON FILE (default /etc/rex/accounts.jsonc, or /usr/local/etc/rex/accounts.jsonc on FreeBSD)]:file:_files'
+    '(--runtime-root)--runtime-root=[keep the socket and accounts/ below DIR (default: $REX_RUNTIME_DIR, else /run/rex, or /var/run/rex on FreeBSD)]:dir:_files -/'
+    '(--pam)--pam=-[open PAM sessions and run PAM account checks (default true, --pam=false uses shadow-based checks and no login session)]:bool:(true false)'
+    '(--pam-service)--pam-service=[use the PAM policy for service NAME (default rex-login-server)]:name:'
+    '(--log-format)--log-format=[write server logs as FORMAT: text or json (default text)]:format:(text json)'
+  )
+
+  _arguments -C -s -S \
+    $global_opts \
+    $opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'session:(hidden) Run an account server inside a login session'
+      )
+      _describe -t commands 'rex login-server command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-login-server-$words[1]:
+      case $words[1] in
+        session)
+          _rex__login_server__session && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__login_server__session] )) || _rex__login_server__session() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--account)--account=[run the server as account NAME (required)]:name:_users'
+    '(--principal)--principal=[record the caller'\''s DISPLAY name]:display:'
+    '(--remote-addr)--remote-addr=[record the caller'\''s IP address (a literal, never a name)]:IP address:'
+    '(--runtime-root)--runtime-root=[keep fallback accounts/ below DIR (default: $REX_RUNTIME_DIR, else /run/rex, or /var/run/rex on FreeBSD)]:dir:_files -/'
+    '(--pam)--pam=-[open PAM sessions and run PAM account checks (default true, --pam=false uses shadow-based checks and no login session)]:bool:(true false)'
+    '(--pam-service)--pam-service=[use the PAM policy for service NAME (default rex-login-server)]:name:'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*::argument for the account server:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__hosts] )) || _rex__hosts() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the hosts as JSON]'
+  )
+
+  _arguments -C -s -S \
+    $global_opts \
+    $opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'list:List your hosts'
+        'add:Add a host to your home'
+        'edit:Change a host'
+        'remove:Remove a host'
+        'check:Check which hosts can be reached from here'
+      )
+      _describe -t commands 'rex hosts command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-hosts-$words[1]:
+      case $words[1] in
+        list)
+          _rex__hosts__list && ret=0
+          ;;
+        add)
+          _rex__hosts__add && ret=0
+          ;;
+        edit)
+          _rex__hosts__edit && ret=0
+          ;;
+        remove)
+          _rex__hosts__remove && ret=0
+          ;;
+        check)
+          _rex__hosts__check && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__hosts__list] )) || _rex__hosts__list() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the hosts as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__hosts__add] )) || _rex__hosts__add() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--icon)--icon=[show the icon NAME next to the host]:name:'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:host label:' \
+    '*:endpoint: _rex__endpoints' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__hosts__edit] )) || _rex__hosts__edit() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--label)--label=[rename the host to NEW]:new:'
+    '*--endpoint=[reach the host at ENDPOINT (repeatable, replaces all endpoints)]:endpoint: _rex__endpoints'
+    '(--icon)--icon=[show the icon NAME next to the host (empty removes it)]:name:'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:host: _rex__hosts' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__hosts__remove] )) || _rex__hosts__remove() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1:host: _rex__hosts' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__hosts__check] )) || _rex__hosts__check() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the results as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '*:host: _rex__hosts' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__whoami] )) || _rex__whoami() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output identity, server, and location as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__completion] )) || _rex__completion() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'bash:Generate Bash completion'
+        'zsh:Generate Zsh completion'
+        'fish:Generate Fish completion'
+        'powershell:Generate PowerShell completion'
+        'nu:Generate Nushell completion'
+      )
+      _describe -t commands 'rex completion command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-completion-$words[1]:
+      case $words[1] in
+        bash)
+          _rex__completion__bash && ret=0
+          ;;
+        zsh)
+          _rex__completion__zsh && ret=0
+          ;;
+        fish)
+          _rex__completion__fish && ret=0
+          ;;
+        powershell)
+          _rex__completion__powershell && ret=0
+          ;;
+        nu)
+          _rex__completion__nu && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__completion__bash] )) || _rex__completion__bash() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__completion__zsh] )) || _rex__completion__zsh() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__completion__fish] )) || _rex__completion__fish() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__completion__powershell] )) || _rex__completion__powershell() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__completion__nu] )) || _rex__completion__nu() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo] )) || _rex__terminfo() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'status:Report the TERM a new terminal would be given, and why'
+        'setup:Install Rex'\''s terminfo entry and ssh guard'
+        'remove:Remove the ssh guard, leaving the terminfo entry installed'
+        'show:Print the terminfo source'
+        'host:Install Rex'\''s terminfo entry on other machines'
+      )
+      _describe -t commands 'rex terminfo command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-terminfo-$words[1]:
+      case $words[1] in
+        status)
+          _rex__terminfo__status && ret=0
+          ;;
+        setup)
+          _rex__terminfo__setup && ret=0
+          ;;
+        remove)
+          _rex__terminfo__remove && ret=0
+          ;;
+        show)
+          _rex__terminfo__show && ret=0
+          ;;
+        host)
+          _rex__terminfo__host && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__status] )) || _rex__terminfo__status() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the report as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__setup] )) || _rex__terminfo__setup() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--entry-only)--entry-only[install the entry alone, for a program that adds the guard later (the name is claimed only once the guard is in place too)]'
+    '(--dry-run)--dry-run[report what would change without writing anything]'
+    '(--system)--system[install the entry and the guard for every account on this machine]'
+    '(--json)--json[output what the run did as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__remove] )) || _rex__terminfo__remove() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--dry-run)--dry-run[report what would change without writing anything]'
+    '(--system)--system[remove the guard that every account on this machine shares]'
+    '(--json)--json[output what the run did as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__show] )) || _rex__terminfo__show() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__host] )) || _rex__terminfo__host() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'install:Install Rex'\''s terminfo entry on a remote host'
+        'forget:Forget that a host has Rex'\''s terminfo entry'
+        'ls:List the hosts recorded as having Rex'\''s terminfo entry'
+        'list:(alias of ls)'
+      )
+      _describe -t commands 'rex terminfo host command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-terminfo-host-$words[1]:
+      case $words[1] in
+        install)
+          _rex__terminfo__host__install && ret=0
+          ;;
+        forget)
+          _rex__terminfo__host__forget && ret=0
+          ;;
+        list|ls)
+          _rex__terminfo__host__ls && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__host__install] )) || _rex__terminfo__host__install() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1:destination:_ssh_hosts' \
+    '*::ssh option:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__host__forget] )) || _rex__terminfo__host__forget() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '1:host: _rex__terminfo_hosts' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__terminfo__host__ls] )) || _rex__terminfo__host__ls() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the list as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__skill] )) || _rex__skill() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'status:Report whether Rex'\''s skill and hooks are installed'
+        'setup:Install Rex'\''s skill and hooks into agents'
+        'remove:Remove Rex'\''s skill and hooks from agents'
+        'show:Print the guide that Rex'\''s skill gives agents'
+      )
+      _describe -t commands 'rex skill command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-skill-$words[1]:
+      case $words[1] in
+        status)
+          _rex__skill__status && ret=0
+          ;;
+        setup)
+          _rex__skill__setup && ret=0
+          ;;
+        remove)
+          _rex__skill__remove && ret=0
+          ;;
+        show)
+          _rex__skill__show && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__skill__status] )) || _rex__skill__status() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--project)--project[report on the current repository instead of your account]'
+    '(--json)--json[print the report as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__skill__setup] )) || _rex__skill__setup() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '*--agent=[use only AGENT, which is claude, codex, opencode or pi (repeatable)]:agent:(claude codex opencode pi)'
+    '(--project)--project[set up the current repository instead of your account]'
+    '(--dry-run)--dry-run[report what would change without changing anything]'
+    '(--force)--force[replace a skill named rex that Rex did not install]'
+    '(--session-naming)--session-naming=-[tell agents to name the session after their task (omit to keep the installed choice)]:bool:(true false)'
+    '(--json)--json[print the result as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__skill__remove] )) || _rex__skill__remove() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '*--agent=[use only AGENT, which is claude, codex, opencode or pi (repeatable)]:agent:(claude codex opencode pi)'
+    '(--project)--project[remove from the current repository instead of your account]'
+    '(--dry-run)--dry-run[report what would change without changing anything]'
+    '(--json)--json[print the result as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__skill__show] )) || _rex__skill__show() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__microphone] )) || _rex__microphone() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'status:Show whether Rex Microphone is ready'
+        'send:Play a WAV file, or raw PCM from stdin with -, into Rex Microphone'
+        'install:Install the Rex Microphone driver on this Mac (needs sudo)'
+        'access:Ask for Rex Server'\''s permission to use the microphone'
+      )
+      _describe -t commands 'rex microphone command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-microphone-$words[1]:
+      case $words[1] in
+        status)
+          _rex__microphone__status && ret=0
+          ;;
+        send)
+          _rex__microphone__send && ret=0
+          ;;
+        install)
+          _rex__microphone__install && ret=0
+          ;;
+        access)
+          _rex__microphone__access && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__microphone__status] )) || _rex__microphone__status() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__microphone__send] )) || _rex__microphone__send() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+    '(--wait)--wait[wait until a program records from Rex Microphone before playing]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:WAV file (- for stdin):_files -g "*.wav(-.)"' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__microphone__install] )) || _rex__microphone__install() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--from)--from=[install the driver bundle at PATH instead of the one in Rex Server'\''s bundle]:string:_files -/'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__microphone__access] )) || _rex__microphone__access() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__speaker] )) || _rex__speaker() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'status:Show whether Rex Speaker is ready'
+        'record:Save what plays on Rex Speaker to a WAV file'
+      )
+      _describe -t commands 'rex speaker command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-speaker-$words[1]:
+      case $words[1] in
+        status)
+          _rex__speaker__status && ret=0
+          ;;
+        record)
+          _rex__speaker__record && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__speaker__status] )) || _rex__speaker__status() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__speaker__record] )) || _rex__speaker__record() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--duration)--duration=[record for DURATION (default 10s)]:duration (such as 30s or 10m):'
+    '(-s --session)'{-s+,--session=}'[use session SESSION]:session: _rex__sessions'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:output WAV file:_files -g "*.wav(-.)"' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__help] )) || _rex__help() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts \
+    '*: : _rex__help_commands' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__version] )) || _rex__version() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output version information as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__serve] )) || _rex__serve() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--listen)--listen=[listen on ENDPOINT (default: the local Rex Unix socket, or the Rex named pipe on Windows)]:endpoint: _rex__endpoints'
+    '*--extra-listen=[also listen on unix, http, tailnet, tailnet-serve, or login-server ENDPOINT (repeatable, but not tailnet-serve or login-server on Windows)]:endpoint: _rex__endpoints'
+    '(--socket-mode)--socket-mode=[set Unix socket permissions to MODE, owner and group bits only (default 0600, not available on Windows)]:mode (such as 0600):'
+    '(--allow-anonymous)--allow-anonymous[admit anonymous callers on plain TCP listeners (every connection gets full access)]'
+    '(--tailnet-allow-identified)--tailnet-allow-identified[admit every identified caller through the host'\''s tailscaled (default: node owner)]'
+    '(--tailscaled-socket)--tailscaled-socket=[use the tailscaled LocalAPI socket at PATH (default: platform socket)]:path:_files'
+    '(--tailscale-allow-tailnet-members)--tailscale-allow-tailnet-members[allow any tailnet member permitted by ACLs to reach Rex]'
+    '(--exit-empty)--exit-empty[stop when no sessions or control connections remain]'
+    '*--websocket-origin-pattern=[allow browser WebSockets from cross-origin PATTERN (repeatable)]:pattern:'
+    '*--block-dir=[discover executable block plugins in DIR (repeatable)]:dir:_files -/'
+    '(--block-plugin-reload)--block-plugin-reload[reload block plugins after source changes]'
+    '(--state-dir)--state-dir=[store persistent server state below DIR]:dir:_files -/'
+    '(--restore)--restore=-[restore the saved sessions (false starts without them and saves nothing) (default true)]:bool:(true false)'
+    '(--no-fs)--no-fs[leave out the fs block, so that clients cannot copy files to or from this machine with rex cp]'
+    '(--config)--config=[read the config file at PATH (default: REX_CONFIG, else rex/init.lua in the config directory)]:path:_files -g '*.lua(-.)''
+    '(--max-sessions)--max-sessions=[refuse new sessions once the server holds N (0 for no limit) (default 64)]:number:'
+    '(--max-blocks)--max-blocks=[refuse new blocks once the server holds N across all sessions (0 for no limit) (default 1024)]:number:'
+    '(--max-windows)--max-windows=[refuse new windows once a session holds N (0 for no limit) (default 64)]:number:'
+    '(--max-panes)--max-panes=[refuse new panes once a window holds N (0 for no limit) (default 64)]:number:'
+    '(--tailscale)--tailscale[also serve the API over the tailnet as an embedded tsnet node]'
+    '(--tailscale-hostname)--tailscale-hostname=[tailnet device NAME for --tailscale (default rex)]:name:'
+    '(--tailscale-control-url)--tailscale-control-url=[register the tailnet node with the control server at URL, such as Headscale]:url:_urls'
+    '(--tailscale-auth-key-file)--tailscale-auth-key-file=[enroll --tailscale with the one-time auth key read from FILE ('\''-'\'' for stdin)]:file:_files'
+    '*--tailscale-advertise-tag=[advertise ACL TAG (tag:name) when --tailscale enrolls the node (repeatable)]:tag (tag\:name):'
+    '(--log-format)--log-format=[write server logs as FORMAT: text or json (default text)]:format:(text json)'
+    '(--log-level)--log-level=[log at LEVEL and above: debug, info, warn, or error (default info, or debug if -v is given without this flag)]:level:(debug info warn error)'
+    '(--log-max-size)--log-max-size=[empty the log file on stderr before it grows past SIZE, such as 50MiB (0 disables)]:size (such as 50MiB):'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__home] )) || _rex__home() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the home and your identity as JSON]'
+  )
+
+  _arguments -C -s -S \
+    $global_opts \
+    $opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'set:Follow ENDPOINT for hosts and shortcuts'
+        'unset:Follow this machine again'
+      )
+      _describe -t commands 'rex home command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-home-$words[1]:
+      case $words[1] in
+        set)
+          _rex__home__set && ret=0
+          ;;
+        unset)
+          _rex__home__unset && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__home__set] )) || _rex__home__set() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--label)--label=[call the home NAME in output]:name:'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:endpoint: _rex__endpoints' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__home__unset] )) || _rex__home__unset() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  _arguments -s -S \
+    $global_opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__pair] )) || _rex__pair() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--name)--name=[call the server NAME (defaults to the host name)]:name:'
+    '(--no-wait)--no-wait[print the link and exit without waiting for a device]'
+    '(--json)--json[output the link and the pairing status as JSON, without waiting]'
+  )
+
+  _arguments -C -s -S \
+    $global_opts \
+    $opts \
+    '(-)1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'list:List the paired devices'
+        'remove:Unpair a device'
+        'confirm:Allow the device that is waiting to pair'
+        'reject:Turn away the device that is waiting to pair'
+        'close:Stop the pairing link from working'
+      )
+      _describe -t commands 'rex pair command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:rex-pair-$words[1]:
+      case $words[1] in
+        list)
+          _rex__pair__list && ret=0
+          ;;
+        remove)
+          _rex__pair__remove && ret=0
+          ;;
+        confirm)
+          _rex__pair__confirm && ret=0
+          ;;
+        reject)
+          _rex__pair__reject && ret=0
+          ;;
+        close)
+          _rex__pair__close && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_rex__pair__list] )) || _rex__pair__list() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the pairing status as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__pair__remove] )) || _rex__pair__remove() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the pairing status as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:device: _rex__pair_devices' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__pair__confirm] )) || _rex__pair__confirm() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the pairing status as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:device ID or six-digit code:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__pair__reject] )) || _rex__pair__reject() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the pairing status as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts \
+    '1:device ID or six-digit code:' && ret=0
+
+  return ret
+}
+
+(( $+functions[_rex__pair__close] )) || _rex__pair__close() {
+  local context curcontext=$curcontext state line expl ret=1
+  typeset -A opt_args
+
+  local -a opts
+  opts=(
+    '(--json)--json[output the pairing status as JSON]'
+  )
+
+  _arguments -s -S \
+    $global_opts \
+    $opts && ret=0
+
+  return ret
+}
+
+_rex "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
