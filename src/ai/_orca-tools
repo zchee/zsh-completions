@@ -1,0 +1,365 @@
+#compdef orca-tools
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://github.com/Continuum-AI-Corp/orcarouter-tools-skills (cli/)
+#
+# orca-tools 0.1.0 (npm @orcarouter/cli; tag cli-v0.1.0, byte-identical to the
+# installed package)
+#
+# Derived from cli/bin/orca-tools.js. The CLI has no argument library: a
+# hand-written parseArgs() turns every `-x`, `--x`, `-x v`, `--x=v` into one
+# flag map, and each command reads the names it wants with flag(f, ...). That
+# flag(...) call list is the whole flag surface. Unknown flags are silently
+# ignored (a `--zz-definitely-not-a-flag` sentinel exits 0), so flags cannot be
+# confirmed by running the binary; command and subcommand names can, through
+# `unknown command`, `unknown 'runs' subcommand` and `keys takes: ...`.
+#
+# Parser consequences:
+#   - `-o file` works, `-ofile` does not (it becomes a flag named "ofile").
+#   - A value that starts with `-` must use the `--flag=value` form.
+#   - Leading dashes are stripped, so `--q` and `-query` also work; only the
+#     spellings the source reads with their natural dash count are offered.
+#   - `-h` after a command is ignored and the command runs; there is no
+#     per-command help.
+#
+# Hidden surface (accepted by 0.1.0, absent from the usage text):
+#   root       help, version (commands), -h, --help, --version (argv[0] only)
+#   discover   --query, --limit, --min-score, --category,
+#              --include-unavailable (long forms), -o/--out
+#   inspect    --tool, --id (long forms of -t), -o/--out
+#   run        --tool, --id, --input, --file (long forms), --out,
+#              --timeout <seconds> (client-side request timeout)
+#   runs       bare `runs` means `runs list`
+#   runs list  -o/--out
+#   runs get   --run (long form of -r), --out
+#   balance    -o/--out
+#   meta       -o/--out
+#   setup      --key (long form of -k), -l/--label (key label, default main)
+#   keys add   --key, --label (long forms); -l defaults to "main"
+#   keys       activate/remove: --label
+#
+# Left out: `discover -g/--route-group` exists on main after cli-v0.1.0 but is
+# ignored by the 0.1.0 parser; add it when a release ships it.
+#
+# Dynamic values:
+#   key labels   read from ${ORCA_TOOLS_HOME:-~/.orca-tools}/config.json (local)
+#   run IDs, tool IDs you have run before
+#                `orca-tools runs list -j --size 100` (one GET, about 1 s),
+#                cached in ${XDG_CACHE_HOME:-~/.cache}/zsh-completions/orca-tools-runs
+#                zstyle ':completion:*:orca-tools:*' orca-tools-runs-ttl 300
+#   The query uses the configured key and base, not a --base on the line.
+
+function _orca-tools() {
+  local curcontext=$curcontext state state_descr line ret=1
+  local -A opt_args
+
+  # parseArgs is shared by every command, so -j and --base reach all of them.
+  local -a orca_common orca_out orca_out_hidden
+  orca_common=(
+    '(-j --json)'{-j,--json}'[print raw JSON; on a refusal the whole error body goes to stderr]'
+    '--base=[override the API host (default https://api.orcarouter.ai)]:API base URL:_urls'
+  )
+  orca_out=(
+    '(-o --out)-o[write the output to a file]:output file:_files'
+    '(-o --out)--out=[(hidden) write the output to a file]:output file:_files'
+  )
+  orca_out_hidden=(
+    '(-o --out)-o[(hidden) write the rendered output to a file]:output file:_files'
+    '(-o --out)--out=[(hidden) write the rendered output to a file]:output file:_files'
+  )
+
+  _arguments -C \
+    '(- *)'{-h,--help}'[(hidden) show usage]' \
+    '(- *)--version[(hidden) print the version]' \
+    '1: :->command' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    command)
+      local -a commands
+      commands=(
+        'discover:search the tool catalogue'
+        'inspect:show a tool and its input schema'
+        'run:run a tool synchronously and print its output and cost'
+        'runs:list or re-read runs you already made'
+        'balance:show the wallet and spendable balance'
+        'meta:show the API version and server capabilities'
+        'setup:store the base and a key, then verify them against the server'
+        'keys:manage locally stored API keys'
+        'help:(hidden) show usage'
+        'version:(hidden) print the version'
+      )
+      _describe -t commands 'orca-tools command' commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:orca-tools-${words[1]}:
+      case ${words[1]} in
+        discover)
+          _arguments \
+            $orca_common $orca_out_hidden \
+            '(-q --query)-q[search query]:query:' \
+            '(-q --query)--query=[(hidden) search query]:query:' \
+            '(-l --limit)-l[maximum number of results]:limit:' \
+            '(-l --limit)--limit=[(hidden) maximum number of results]:limit:' \
+            '(-s --min-score)-s[minimum relevance score]:min score:' \
+            '(-s --min-score)--min-score=[(hidden) minimum relevance score]:min score:' \
+            '(-c --category)-c[restrict to one category]:category:' \
+            '(-c --category)--category=[(hidden) restrict to one category]:category:' \
+            '(-u --include-unavailable)-u[include tools that are currently unavailable]' \
+            '(-u --include-unavailable)--include-unavailable[(hidden) include tools that are currently unavailable]' \
+            && ret=0
+          ;;
+        inspect)
+          _arguments \
+            $orca_common $orca_out_hidden \
+            '(-t --tool --id)-t[tool ID]: :_orca-tools__tool_ids' \
+            '(-t --tool --id)--tool=[(hidden) tool ID]: :_orca-tools__tool_ids' \
+            '(-t --tool --id)--id=[(hidden) tool ID]: :_orca-tools__tool_ids' \
+            && ret=0
+          ;;
+        run)
+          _arguments \
+            $orca_common $orca_out \
+            '(-t --tool --id)-t[tool ID]: :_orca-tools__tool_ids' \
+            '(-t --tool --id)--tool=[(hidden) tool ID]: :_orca-tools__tool_ids' \
+            '(-t --tool --id)--id=[(hidden) tool ID]: :_orca-tools__tool_ids' \
+            '(-i --input -f --file)-i[tool input as an inline JSON object]:JSON object:' \
+            '(-i --input -f --file)--input=[(hidden) tool input as an inline JSON object]:JSON object:' \
+            '(-i --input -f --file)-f[read the tool input JSON object from a file]:input file:_files' \
+            '(-i --input -f --file)--file=[(hidden) read the tool input JSON object from a file]:input file:_files' \
+            '--run-ref=[name a run budget your operator already declared]:run ref:' \
+            '--approval-id=[approval id a policy_declined refusal printed (retry after approval)]:approval id (positive integer):' \
+            '--firewall-approval=[firewall approval id(s) a refusal printed, comma-separated]:firewall approval ids:' \
+            '--timeout=[(hidden) client request timeout in seconds]:seconds:' \
+            && ret=0
+          ;;
+        runs)
+          _orca-tools__runs && ret=0
+          ;;
+        balance)
+          _arguments \
+            $orca_common $orca_out_hidden \
+            '--run-ref=[also report what is left in this run budget]:run ref:' \
+            && ret=0
+          ;;
+        meta)
+          _arguments $orca_common $orca_out_hidden && ret=0
+          ;;
+        setup)
+          _arguments \
+            $orca_common \
+            '(-k --key)-k[API key to store]:API key:' \
+            '(-k --key)--key=[(hidden) API key to store]:API key:' \
+            '(-l --label)-l[(hidden) label to store the key under (default main)]: :_orca-tools__key_labels' \
+            '(-l --label)--label=[(hidden) label to store the key under (default main)]: :_orca-tools__key_labels' \
+            && ret=0
+          ;;
+        keys)
+          _orca-tools__keys && ret=0
+          ;;
+        help|version)
+          _message 'no more arguments' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_orca-tools__runs] )) || _orca-tools__runs() {
+  local curcontext=$curcontext state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    '1: :->subcommand' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'list:list your runs (the default when no subcommand is given)'
+        'get:re-read one run and its output'
+      )
+      _describe -t subcommands 'runs subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:orca-tools-runs-${words[1]}:
+      case ${words[1]} in
+        list)
+          _arguments \
+            $orca_common $orca_out_hidden \
+            '--status=[filter by run status]:status:' \
+            '--tool=[filter by tool ID]: :_orca-tools__tool_ids' \
+            '--page=[page number]:page:' \
+            '--size=[page size]:size:' \
+            && ret=0
+          ;;
+        get)
+          _arguments \
+            $orca_common $orca_out \
+            '(-r --run)-r[run ID]: :_orca-tools__run_ids' \
+            '(-r --run)--run=[(hidden) run ID]: :_orca-tools__run_ids' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_orca-tools__keys] )) || _orca-tools__keys() {
+  local curcontext=$curcontext state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    '1: :->subcommand' \
+    '*::arg:->args' && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'add:store a key locally (the first key becomes active)'
+        'list:list stored keys (last four characters only)'
+        'activate:make a stored key the active one'
+        'remove:delete a stored key'
+      )
+      _describe -t subcommands 'keys subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:orca-tools-keys-${words[1]}:
+      case ${words[1]} in
+        add)
+          _arguments \
+            $orca_common \
+            '(-k --key)-k[API key to store]:API key:' \
+            '(-k --key)--key=[(hidden) API key to store]:API key:' \
+            '(-l --label)-l[label for the key (default main)]: :_orca-tools__key_labels' \
+            '(-l --label)--label=[(hidden) label for the key (default main)]: :_orca-tools__key_labels' \
+            && ret=0
+          ;;
+        list)
+          _arguments $orca_common && ret=0
+          ;;
+        activate|remove)
+          _arguments \
+            $orca_common \
+            '(-l --label)-l[label of a stored key]: :_orca-tools__key_labels' \
+            '(-l --label)--label=[(hidden) label of a stored key]: :_orca-tools__key_labels' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_orca-tools__key_labels] )) || _orca-tools__key_labels() {
+  local config=${ORCA_TOOLS_HOME:-${HOME}/.orca-tools}/config.json
+  local -a labels expl
+
+  if [[ -r $config ]] && (( $+commands[jq] )); then
+    labels=( ${(f)"$(_call_program orca-tools-labels jq -r "'.keys // {} | keys[]'" ${(q)config} 2>/dev/null)"} )
+  fi
+
+  (( $#labels )) || { _message 'key label'; return 1 }
+  _wanted orca-tools-labels expl 'key label' compadd -a labels
+}
+
+# Prints "run_id<TAB>tool_id<TAB>status" lines from a TTL cache of `runs list`.
+(( $+functions[_orca-tools__runs_cache] )) || _orca-tools__runs_cache() {
+  local cache_file ttl
+  local -a mtime lines
+
+  zstyle -s ":completion:${curcontext}:" orca-tools-runs-ttl ttl || ttl=300
+  cache_file="${XDG_CACHE_HOME:-${HOME}/.cache}/zsh-completions/orca-tools-runs"
+
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  zmodload zsh/datetime 2>/dev/null
+
+  if [[ -s $cache_file ]]; then
+    zstat -A mtime +mtime -- $cache_file 2>/dev/null
+    if (( ${#mtime} && EPOCHSECONDS - mtime[1] < ttl )); then
+      lines=( ${(f)"$(< $cache_file)"} )
+    fi
+  fi
+
+  if (( ! $#lines )) && (( $+commands[jq] )); then
+    lines=( ${(f)"$(_call_program orca-tools-runs orca-tools runs list -j --size 100 2>/dev/null </dev/null |
+      jq -r '.items[]? | [.run_id, (.connector_id // ""), (.status // "")] | @tsv' 2>/dev/null)"} )
+    if (( $#lines )); then
+      mkdir -p -- ${cache_file:h} 2>/dev/null &&
+        print -rl -- $lines >| $cache_file 2>/dev/null
+    fi
+  fi
+
+  (( $#lines )) && print -rl -- $lines
+}
+
+(( $+functions[_orca-tools__run_ids] )) || _orca-tools__run_ids() {
+  local entry
+  local -a runs fields
+
+  for entry in ${(f)"$(_orca-tools__runs_cache)"}; do
+    fields=( "${(@ps:\t:)entry}" )
+    [[ -n ${fields[1]} ]] || continue
+    runs+=( "${fields[1]//:/\\:}:${fields[2]:-?} ${fields[3]}" )
+  done
+
+  (( $#runs )) || { _message 'run ID'; return 1 }
+  _describe -t orca-tools-runs 'run ID' runs
+}
+
+(( $+functions[_orca-tools__tool_ids] )) || _orca-tools__tool_ids() {
+  local entry
+  local -a tools fields expl
+
+  for entry in ${(f)"$(_orca-tools__runs_cache)"}; do
+    fields=( "${(@ps:\t:)entry}" )
+    [[ -n ${fields[2]} ]] && tools+=( ${fields[2]} )
+  done
+  tools=( ${(u)tools} )
+
+  (( $#tools )) || { _message 'tool ID (find one with: orca-tools discover -q <query>)'; return 1 }
+  _wanted orca-tools-tools expl 'tool ID (from your recent runs)' compadd -a tools
+}
+
+_orca-tools "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
