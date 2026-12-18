@@ -33,11 +33,24 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.5.30 (Google Antigravity CLI)
+# agy 1.6.0 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.5.30 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.6.0 but appear
 # in no `--help` output.
+#
+# 1.6.0 over 1.5.30: four things that were hidden are documented now:
+# root `--hub` / `--hub-port` (0 uses 4400), root `--server` / `--no-server`,
+# and the `agy server` subcommand, which is no longer gated. It runs by
+# default; AGY_ENABLE_SHARED_SERVER set to an off value (0, false) now
+# disables it ("disabled by AGY_ENABLE_SHARED_SERVER (unset it or set ...=1
+# to enable)"), and every `server` verb takes -h/--help. This replaces what
+# the 1.5.27 and 1.5.30 notes below say about the gate. New documented
+# subcommands: `agy agentview [search]` (with --needs-you and --remote-agent,
+# an earlier pass's "left out on purpose" item) and `agy remote-control pair`
+# (one-time pairing code, with --no-qr). `remote-control start` keeps --name
+# and --session; `serve` still takes no options. The hidden root set is the
+# 1.5.30 one minus those four flags.
 #
 # 1.5.30 over 1.5.27: two documented subcommands, `agy login` (with
 # --no-browser and --status) and `agy logout` (only -h/--help). Two hidden
@@ -76,15 +89,14 @@
 # flags: still accepted so old command lines parse, but ignored. They stay in
 # the hidden set, marked retired, so a later diff does not report them as new.
 #
-# `agy --help` lists all seventeen documented top-level subcommands and `agy plugin` all
-# nine of its verbs. The hidden subcommands are:
+# `agy --help` lists all nineteen documented top-level subcommands and `agy
+# plugin` all nine of its verbs. The hidden subcommands are:
 #   - `agy remote-control serve`, the foreground daemon that `start` registers
 #     with launchd/systemd. It takes no options of its own (the daemon's
 #     global flags go before `remote-control`) and refuses to run before
 #     sign-in.
-#   - `agy server`, described above, and its `help` verb.
-#   - `help` under `agy mcp`, `agy remote-control` and `agy conversations`,
-#     which prints the same usage text as `-h`.
+#   - `help` under `agy mcp`, `agy remote-control`, `agy conversations` and
+#     `agy server`, which prints the same usage text as `-h`.
 # The single hidden subcommand option is `agy plugin import --force`, named
 # only in the "already imported, use --force to re-import" line.
 #
@@ -94,10 +106,10 @@
 #
 # Where `-h`/`--help` is actually accepted differs per subcommand, and agy is
 # unforgiving about it:
-#   - `acp`, `agent`, `agents`, `changelog`, `models`, `install`, `login`,
-#     `logout`, `mic-serve`, `usage`, every `mcp`, `conversations` and
-#     `server` verb,
-#     `remote-control start|status|stop` and `plugin validate` accept them.
+#   - `acp`, `agent`, `agents`, `agentview`, `changelog`, `models`,
+#     `install`, `login`, `logout`, `mic-serve`, `usage`, every `mcp`,
+#     `conversations` and `server` verb, `remote-control
+#     start|status|stop|pair` and `plugin validate` accept them.
 #   - `agy plugin`, `agy mcp`, `agy conversations`, `agy remote-control` and
 #     `agy server` accept them as aliases for their usage text.
 #   - `agy update` defines no flags at all and rejects `-h` outright.
@@ -170,9 +182,9 @@ _agy__state_args() {
   [[ -n ${value} ]] && reply+=( "--app_data_dir=${(q)value}" )
 }
 
-# `agy models` reaches the network (about 23 s in 1.5.30, which fetches the
-# live model catalog), so its result is kept in a small on-disk cache and the
-# slow fetch happens once per lifetime. Tune the lifetime (seconds) with
+# `agy models` reaches the network (6 s in 1.6.0, 23 s in 1.5.30; it fetches
+# the live model catalog), so its result is kept in a small on-disk cache and
+# the slow fetch happens once per lifetime. Tune the lifetime (seconds) with
 #   zstyle ':completion:*:*:agy:*' agy-models-ttl 3600
 # and force a refresh by removing the cache file.
 #
@@ -315,6 +327,7 @@ _agy__top_commands() {
     'acp:start the Agent Client Protocol (ACP) stdio server'
     'agent:list available agents'
     'agents:list available agents (alias for agent)'
+    'agentview:open the CLI on the Agent View: every conversation, what waits on you'
     'changelog:show changelog and release notes'
     'conversations:manage saved conversations (list, clean, compact)'
     'help:show help for subcommands'
@@ -326,8 +339,8 @@ _agy__top_commands() {
     'models:list available models'
     'plugin:manage plugins (install, uninstall, list, enable, disable)'
     'plugins:alias for plugin'
-    'remote-control:connect this machine to web/mobile Remote Control (start, status, stop)'
-    'server:(hidden) run or manage the shared local CLI server; needs AGY_ENABLE_SHARED_SERVER=1'
+    'remote-control:connect this machine to web/mobile Remote Control (start, status, stop, pair)'
+    'server:manage the shared local CLI server (start, status, stop, restart, run)'
     'update:update CLI'
     'usage:show account quota usage'
   )
@@ -367,6 +380,7 @@ _agy__remote_control_commands() {
   local -a commands
   commands=(
     'help:(hidden) show remote-control usage'
+    'pair:generate a one-time pairing code and link (Business)'
     'serve:(hidden) run the remote-control daemon in the foreground (what start registers)'
     'start:register and start the remote-control daemon'
     'status:show the daemon status'
@@ -454,22 +468,20 @@ _agy__top_option_specs() {
     '--remote-control[create a remote connection for the CLI session on start up]'
     '--sandbox[run in a sandbox with terminal restrictions enabled]'
     '--settings=[settings for this session only, never saved: JSON object of settings.json keys, inline or as a file]:settings:_agy__settings'
+    '--hub[serve the Web UI on a local port instead of the terminal UI]'
+    '--hub-port=[port for the web UI in --hub mode; 0 uses 4400]:port: _agy__message "port number, 0 for 4400"'
+    '(--no-server)--server[attach to a running shared CLI server, fail if none is running]'
+    '(--server)--no-server[run with an embedded language server instead of attaching to or starting a shared server]'
     '(- *)-h[show help]'
     '(- *)--help=-[show help, optionally filtering flags by regexp]::pattern: _agy__message "flag name regexp"'
 
-    # --- hidden: Antigravity Hub, remote control and remote agents ----------
-    '--hub[(hidden) run in hub server mode serving the Antigravity Hub web UI on a local port]'
-    '--hub-port=[(hidden) port for the hub web UI, 0 selects the default]:port: _agy__message "port number"'
+    # --- hidden: remote control and the Product API -------------------------
     '--remote-control-name=[(hidden) instance name for remote control mode]:name: _agy__message "instance name"'
     '--enable_product_api[(hidden) serve the Product API]'
 
     # --- hidden: session features -------------------------------------------
     '--disable-memory[(hidden) disable agent memory for this session]'
     '--enable_cli_builtin_browser[(hidden) run the built-in browser subagent on a headless Chrome (Linux only)]'
-
-    # --- hidden: shared local CLI server (needs AGY_ENABLE_SHARED_SERVER=1) --
-    '(--no-server)--server[(hidden) attach to a running shared CLI server, fail if none is running]'
-    '(--server)--no-server[(hidden) run with an embedded language server instead of a shared server]'
 
     # --- hidden: stripped from --help in external builds -------------------
     '--app_data_dir=[(hidden) path where application data is stored, relative to the Gemini dir]:directory:_files -/'
@@ -724,6 +736,11 @@ _agy__complete_remote_control() {
         '--session[register the daemon login-scoped (stops at logout) instead of starting at boot]' \
         ${specs[@]}
       ;;
+    pair)
+      _arguments -s \
+        '--no-qr[omit the QR code and print only the pairing code and link]' \
+        ${specs[@]}
+      ;;
     status|stop)
       _arguments -s ${specs[@]}
       ;;
@@ -733,8 +750,8 @@ _agy__complete_remote_control() {
   esac
 }
 
-# Only reachable with AGY_ENABLE_SHARED_SERVER=1. Without a verb, `agy server`
-# runs the server in the foreground and reads the same flags as `run`.
+# Without a verb, `agy server` runs the server in the foreground and reads the
+# same flags as `run`. AGY_ENABLE_SHARED_SERVER=0 disables the whole command.
 _agy__complete_server() {
   local curcontext="$curcontext" state line
   local -a specs
@@ -771,6 +788,20 @@ _agy__complete_server() {
       _agy__message "agy server help takes no options or arguments"
       ;;
   esac
+}
+
+# `agy agentview [search] [flags]` opens the TUI on the Agent View; the
+# optional search query pre-filters the conversation list.
+_agy__complete_agentview() {
+  local -a specs
+  _agy__help_flags
+  specs=("${reply[@]}")
+
+  _arguments -s \
+    '--needs-you[show only the conversations that wait on you]' \
+    "--remote-agent[run this session's conversations using remote agents]" \
+    ${specs[@]} \
+    '1::search: _agy__message "search query"'
 }
 
 _agy__complete_usage() {
@@ -901,6 +932,9 @@ function _agy() {
       case $words[1] in
         acp)
           _agy__complete_acp
+          ;;
+        agentview)
+          _agy__complete_agentview
           ;;
         conversations)
           _agy__complete_conversations
