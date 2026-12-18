@@ -39,9 +39,9 @@
 # never print. Entries marked `(hidden)` are accepted by agy 1.6.0 but appear
 # in no `--help` output.
 #
-# 1.6.0 over 1.5.30: four things that were hidden are documented now:
-# root `--hub` / `--hub-port` (0 uses 4400), root `--server` / `--no-server`,
-# and the `agy server` subcommand, which is no longer gated. It runs by
+# 1.6.0 over 1.5.30: four root flags and one subcommand that were hidden
+# are documented now: `--hub` / `--hub-port` (0 uses 4400), `--server` /
+# `--no-server`, and `agy server`, which is no longer gated. It runs by
 # default; AGY_ENABLE_SHARED_SERVER set to an off value (0, false) now
 # disables it ("disabled by AGY_ENABLE_SHARED_SERVER (unset it or set ...=1
 # to enable)"), and every `server` verb takes -h/--help. This replaces what
