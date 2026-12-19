@@ -33,11 +33,20 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.6.0 (Google Antigravity CLI)
+# agy 1.6.1 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.6.0 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.6.1 but appear
 # in no `--help` output.
+#
+# 1.6.1 over 1.6.0: one new documented verb, `agy remote-control unpair
+# <number>`, which unpairs a connected device by its number in
+# `remote-control status` (Business accounts). It takes only -h/--help.
+# The device list needs a running daemon and a Business account, so the
+# number is not completed from it. Every other flag, verb and hidden item
+# is unchanged: the binary registers the same 131 flags with the same
+# usage text, and every subcommand's --help matches 1.6.0 apart from the
+# program name.
 #
 # 1.6.0 over 1.5.30: four root flags and one subcommand that were hidden
 # are documented now: `--hub` / `--hub-port` (0 uses 4400), `--server` /
@@ -109,7 +118,7 @@
 #   - `acp`, `agent`, `agents`, `agentview`, `changelog`, `models`,
 #     `install`, `login`, `logout`, `mic-serve`, `usage`, every `mcp`,
 #     `conversations` and `server` verb, `remote-control
-#     start|status|stop|pair` and `plugin validate` accept them.
+#     start|status|stop|pair|unpair` and `plugin validate` accept them.
 #   - `agy plugin`, `agy mcp`, `agy conversations`, `agy remote-control` and
 #     `agy server` accept them as aliases for their usage text.
 #   - `agy update` defines no flags at all and rejects `-h` outright.
@@ -339,7 +348,7 @@ _agy__top_commands() {
     'models:list available models'
     'plugin:manage plugins (install, uninstall, list, enable, disable)'
     'plugins:alias for plugin'
-    'remote-control:connect this machine to web/mobile Remote Control (start, status, stop, pair)'
+    'remote-control:connect this machine to web/mobile Remote Control (start, status, stop, pair, unpair)'
     'server:manage the shared local CLI server (start, status, stop, restart, run)'
     'update:update CLI'
     'usage:show account quota usage'
@@ -385,6 +394,7 @@ _agy__remote_control_commands() {
     'start:register and start the remote-control daemon'
     'status:show the daemon status'
     'stop:stop the daemon and unregister it'
+    'unpair:unpair a connected device by its number in status (Business)'
   )
   _describe -t remote-control-commands 'remote-control command' commands
 }
@@ -743,6 +753,11 @@ _agy__complete_remote_control() {
       ;;
     status|stop)
       _arguments -s ${specs[@]}
+      ;;
+    unpair)
+      _arguments -s \
+        ${specs[@]} \
+        '1: : _agy__message "device number, as listed by agy remote-control status"'
       ;;
     serve|help)
       _agy__message "agy remote-control $words[1] takes no options or arguments"
