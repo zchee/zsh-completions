@@ -1,0 +1,1199 @@
+#compdef cua-driver
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+# -----------------------------------------------------------------------------
+#
+# https://github.com/trycua/cua (libs/cua-driver/rust/crates/cua-driver)
+#
+# cua-driver 0.84.2-nightly.20261223.51246173616
+#   tag nightly-cua-driver-rs-v0.84.2-nightly.20261223.51246173616 (cdeed95)
+#
+# Derived from the source at that tag and confirmed against the installed
+# binary. The parser is hand-written: cli.rs takes the first positional as the
+# command, and `check_options` rejects any option the command's
+# `cli_docs_json` entry does not list, plus the separate UNLISTED_OPTIONS
+# table. That JSON is what `cua-driver dump-docs --type cli` prints and what
+# every `<path> --help` renders, so it is the visible surface; UNLISTED_OPTIONS
+# is the hidden flag set. Every flag below passed the oracle
+# `cua-driver <path> <flag> --zz-definitely-not-a-flag`, which stops at the
+# first unknown option before anything runs; -h/-V/--help/--version exit
+# before that check, and `live` has its own parser, so those were run directly.
+#
+# Options are position-independent: they may come before the command word, and
+# a subcommand inherits its parent's options (`config get --socket`), while a
+# bare command takes its default subcommand's (`channel --json`).
+#
+# A first word that is not a command is a tool name, an implicit
+# `call <tool> [json]`; tool names come from `list-tools`.
+#
+# Items marked "(hidden)" are accepted but absent from `--help`:
+#   -h, --help                   every scope (never printed)
+#   -V, --version                root (accepted at any depth; never printed)
+#   dump-docs                    root; missing from the root Subcommands list
+#   live --pid PID [--foreground]  root; earlier spelling of `mcp --pid`
+#   telemetry install-event      dispatch arm the docs table omits; the
+#                                installer calls it
+#   cursor-theme help            verb of the cua-cursor-theme sidecar
+#   mcp --live --no-overlay --glide-ms --dwell-ms --idle-hide-ms
+#   serve --parent-liveness-stdio  embedded-host lifetime contract
+#   cursor motion --timing relaxed|steady|calm|deliberate (help lists three)
+#   cursor motion --style dc-signature-arc dc-spring-settle dc-magnetic
+#                 dc-comet-swoop adaptive-auto dubins-glide dubins (aliases)
+#   cursor motion --effects NAME=true|false (aliases of on|off)
+#   connect --client claude-code factory; mcp-config --client claude-code
+#                 gemini qwen-code factory (aliases; the error lists omit them)
+#   extension <verb> perception  (alias of the cua-perception extension)
+#
+# Accepted by the binary but deliberately not completed:
+#   __private-worker --generation, the macOS launch helper, permission probe
+#   and permissions host request: internal re-exec handshakes of the binary.
+#   `-psn_<n>_<n>`: the process serial number LaunchServices may append.
+#   `extension list --catalog` and similar: the extension parser's option loop
+#   takes every source/json/self-test flag, but a later check rejects each one
+#   outside the verbs `extension <verb> --help` names.
+#
+# `mcp --pid` is offered in the space form only: `--pid=N` passes the option
+# check but the live-mode parser matches only the bare token, so the process
+# lock is silently dropped and a plain MCP server starts.
+#
+# Every finite command re-executes itself and then sends a telemetry event, so
+# each dynamic lookup below runs with DO_NOT_TRACK=1. All of them are local and
+# answer in well under 50 ms, so none is cached.
+#
+# -----------------------------------------------------------------------------
+
+function _cua-driver() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+  local cua_driver_cmd=${words[1]}
+
+  local -a help_opts socket_opt json_opt overlay_opts grant_opt
+  help_opts=(
+    '(- *)'{-h,--help}'[(hidden) show help for this command]'
+  )
+  socket_opt=(
+    '--socket=[override the daemon socket or named-pipe path]:socket:_files'
+  )
+  json_opt=(
+    '--json[emit machine-readable output]'
+  )
+  overlay_opts=(
+    '--cursor-theme=[installed cursor theme id for the agent cursor overlay]:theme: _cua-driver__cursor_themes'
+    '--cursor-reduced-motion=[agent cursor motion]:mode:((auto\:"follow the OS setting" on\:"force still frames" off\:"allow animation"))'
+  )
+  grant_opt=(
+    '*--grant=[pre-authorize a residual standard-mode boundary (repeatable)]:grant:(existing-profile)'
+  )
+
+  # The `mcp` option set, which a bare invocation also takes. `--pid` selects
+  # the live surface, which refuses every option but --foreground, --direct
+  # and --live; --foreground and --live refuse the options that select the
+  # legacy surface.
+  local pid_x='--socket --embedded --text-only --legacy-mcp --host-bundle-id --cursor-theme --cursor-reduced-motion --grant --no-overlay --glide-ms --dwell-ms --idle-hide-ms'
+  local live_x='--legacy-mcp --socket --text-only --embedded'
+  local -a mcp_opts call_opts
+  mcp_opts=(
+    '(--direct --pid --foreground --live)--socket=[select an explicit daemon socket or named-pipe endpoint]:socket:_files'
+    '(--socket)--direct[own the runtime in this MCP process]'
+    '(--pid --foreground --live)--embedded[declare embedding-host mode]'
+    '(--pid --foreground --live)--text-only[never send image content to this MCP client]'
+    '(--pid --foreground --live)--legacy-mcp[list the full registry, including the individual browser tools]'
+    '(--pid)--host-bundle-id=[advisory host bundle id label echoed in check_permissions output]:bundle id: _message "bundle id"'
+    '(--pid)--cursor-theme=[select an installed cursor theme id]:theme: _cua-driver__cursor_themes'
+    '(--pid)--cursor-reduced-motion=[agent cursor motion]:mode:(auto on off)'
+    '(--pid)*--grant=[pre-authorize a residual standard-mode boundary (repeatable)]:grant:(existing-profile)'
+    "($pid_x)--pid[serve only the live computer tool, locked to this process]:pid:_pids"
+    "($live_x)--foreground[allow app focus, foreground input and screen crops]"
+    "($live_x)--live[(hidden) earlier spelling of the live surface]"
+    '(--pid)--no-overlay[(hidden) disable the cursor overlay of a direct runtime]'
+    '(--pid)--glide-ms=[(hidden) agent cursor glide duration of a direct runtime]:milliseconds: _message milliseconds'
+    '(--pid)--dwell-ms=[(hidden) agent cursor dwell after a click, direct runtime]:milliseconds: _message milliseconds'
+    '(--pid)--idle-hide-ms=[(hidden) how long an idle agent cursor stays visible, direct runtime]:milliseconds: _message milliseconds'
+  )
+  call_opts=(
+    '--screenshot-out-file=[write the first image content block of the response to this path]:file:_files'
+    '--socket=[override the daemon socket or named-pipe path]:socket:_files'
+    '--text[print the text content instead of the structured JSON]'
+  )
+
+  _arguments -C \
+    $help_opts \
+    '(- *)'{-V,--version}'[(hidden) print the version and exit]' \
+    $mcp_opts \
+    '(-)1: :->command' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    command)
+      _alternative \
+        'commands:command: _cua-driver__commands' \
+        'tools:tool (implicit call): _cua-driver__tools' \
+        && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:cua-driver-${words[1]}:"
+      case ${words[1]} in
+        mcp)
+          _arguments $help_opts $mcp_opts && ret=0
+          ;;
+        live)
+          _arguments \
+            $help_opts \
+            '--pid[(hidden) serve only the live computer tool, locked to this process]:pid:_pids' \
+            '--foreground[(hidden) allow app focus, foreground input and screen crops]' \
+            && ret=0
+          ;;
+        list-tools|diagnose)
+          _arguments $help_opts && ret=0
+          ;;
+        describe)
+          _arguments \
+            $help_opts \
+            '1:tool: _cua-driver__tools' \
+            && ret=0
+          ;;
+        call)
+          _arguments \
+            $help_opts \
+            $call_opts \
+            '1:tool: _cua-driver__tools' \
+            '2:json args: _message "JSON object for the tool input schema (stdin when omitted)"' \
+            && ret=0
+          ;;
+        serve)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            $overlay_opts \
+            $grant_opt \
+            '--pid-file=[override the pid-file path]:pid file:_files' \
+            '--permission-mode=[immutable agent authorization mode]:mode:((standard\:"the default" bounded\:"narrowed by --capability-manifest" unrestricted\:"no approvals"))' \
+            '--capability-manifest=[narrow-only tool/resource ceiling; required in bounded mode]:manifest:_files' \
+            '--host-bundle-id=[advisory host bundle id label echoed in check_permissions output]:bundle id: _message "bundle id"' \
+            '--glide-ms=[override the agent cursor glide duration]:milliseconds: _message "milliseconds"' \
+            '--dwell-ms=[override how long the agent cursor dwells after a click]:milliseconds: _message "milliseconds"' \
+            '--idle-hide-ms=[override how long an idle agent cursor stays visible]:milliseconds: _message "milliseconds"' \
+            '--dangerously-bypass-approvals[select unrestricted mode and acknowledge its risk]' \
+            '--approve-capability-manifest[trusted-launcher confirmation that the capability manifest was reviewed]' \
+            '--no-permissions-gate[skip the macOS first-launch permissions gate]' \
+            '--no-automation-prompts[refuse scripting actions without granted macOS Automation consent]' \
+            '--embedded[run embedded inside a host app; inherit its TCC grants]' \
+            '--no-overlay[disable the agent cursor overlay for this daemon]' \
+            '--parent-liveness-stdio[(hidden) shut down on EOF of an inherited stdin pipe (embedded hosts)]' \
+            && ret=0
+          ;;
+        stop)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '--expected-pid=[stop only if the daemon process id is this one]:pid:_pids' \
+            && ret=0
+          ;;
+        revoke)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '(--all)--session=[exact session id to stop and revoke]:session: _cua-driver__sessions' \
+            '(--session)--all[stop and revoke every live session]' \
+            && ret=0
+          ;;
+        status)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '--pid-file=[override the pid-file path]:pid file:_files' \
+            && ret=0
+          ;;
+        sessions)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '--json[emit the machine-readable session summary]' \
+            '1:subcommand:((list\:"list live sessions (default)"))' \
+            && ret=0
+          ;;
+        permissions)
+          _cua-driver__permissions && ret=0
+          ;;
+        connect)
+          _arguments \
+            $help_opts \
+            $json_opt \
+            '*--client=[connect only this agent (repeatable)]:agent: _cua-driver__connect_clients' \
+            '--dry-run[show what would be connected without changing anything]' \
+            '--replace[switch an agent that uses another Cua Driver to this one]' \
+            && ret=0
+          ;;
+        mcp-config)
+          _arguments \
+            $help_opts \
+            '--client=[client name to print configuration for]:client: _cua-driver__mcp_clients' \
+            '--no-skills[with --client, do not install the skill pack for that agent]' \
+            && ret=0
+          ;;
+        recording)
+          _cua-driver__recording && ret=0
+          ;;
+        config)
+          _cua-driver__config && ret=0
+          ;;
+        telemetry)
+          _cua-driver__telemetry && ret=0
+          ;;
+        check-update)
+          _arguments \
+            $help_opts \
+            '--json[emit a machine-readable JSON payload]' \
+            '--no-cache[skip the 1-hour on-disk cache]' \
+            && ret=0
+          ;;
+        update)
+          _arguments \
+            $help_opts \
+            '--apply[download and install the latest release when one is available]' \
+            '--json[emit the structured update-state payload]' \
+            && ret=0
+          ;;
+        channel)
+          _cua-driver__channel && ret=0
+          ;;
+        doctor)
+          _arguments \
+            $help_opts \
+            '--json[emit the probe report as JSON]' \
+            '--fix[macOS: make LaunchServices forget every other copy of CuaDriver.app]' \
+            && ret=0
+          ;;
+        test)
+          _arguments \
+            $help_opts \
+            '--json[emit the result as JSON]' \
+            && ret=0
+          ;;
+        autostart)
+          _cua-driver__autostart && ret=0
+          ;;
+        kwin-capture)
+          _cua-driver__kwin_capture && ret=0
+          ;;
+        skills)
+          _cua-driver__skills && ret=0
+          ;;
+        extension)
+          _cua-driver__extension && ret=0
+          ;;
+        perception)
+          _cua-driver__perception && ret=0
+          ;;
+        manifest)
+          _arguments \
+            $help_opts \
+            '(-p --pretty)'{-p,--pretty}'[pretty-print the JSON]' \
+            && ret=0
+          ;;
+        cursor-theme)
+          _cua-driver__cursor_theme && ret=0
+          ;;
+        cursor)
+          _cua-driver__cursor && ret=0
+          ;;
+        dump-docs)
+          _arguments \
+            $help_opts \
+            '--type=[which docs to emit]:type:(all cli mcp)' \
+            '(-p --pretty)'{-p,--pretty}'[pretty-print JSON]' \
+            && ret=0
+          ;;
+        *)
+          # Implicit call: the first word is a tool name.
+          _arguments \
+            $help_opts \
+            $call_opts \
+            '1:json args: _message "JSON object for the tool input schema (stdin when omitted)"' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__commands] )) ||
+_cua-driver__commands() {
+  local -a commands
+  commands=(
+    'mcp:run the stdio MCP server'
+    'list-tools:list every registered MCP tool with a one-line description'
+    'describe:print a tool'"'"'s full description and JSON input schema'
+    'call:invoke an MCP tool through the running daemon'
+    'serve:run Cua Driver as a long-running daemon'
+    'stop:ask the running daemon to exit gracefully'
+    'revoke:revoke one or all live authorization/session scopes'
+    'status:report whether a Cua Driver daemon is running'
+    'sessions:list lifecycle summaries for sessions owned by the daemon'
+    'permissions:inspect or raise macOS TCC permission grants'
+    'connect:connect Claude Code, Codex, Cursor and Factory Droid to Cua Driver'
+    'mcp-config:print client-specific connection guidance and install the skill pack'
+    'recording:control trajectory recording on a running daemon'
+    'config:read or mutate persistent driver configuration'
+    'telemetry:inspect or change content-free product telemetry'
+    'check-update:check whether a newer cua-driver release is available'
+    'update:check for an update and optionally apply it'
+    'channel:inspect or change the stable/nightly update channel'
+    'doctor:run platform-aware diagnostic probes'
+    'test:check that Cua Driver works on this computer'
+    'diagnose:print a diagnostic report to paste into an issue'
+    'autostart:manage platform-native daemon autostart'
+    'kwin-capture:turn exact KWin window capture and activation on or off (Linux)'
+    'skills:install, update, inspect, or remove the optional agent skill pack'
+    'extension:inspect and manage signed, target-specific optional extensions'
+    'perception:parse a local PNG with the installed perception extension'
+    'manifest:emit a stable JSON description of the CLI surface'
+    'cursor-theme:validate, compile, inspect, preview, install, or remove a cursor theme'
+    'cursor:configure a session'"'"'s agent cursor from the command line'
+    'dump-docs:(hidden) output machine-readable CLI and MCP documentation JSON'
+    'live:(hidden) earlier spelling of mcp --pid'
+  )
+  _describe -t commands 'command' commands
+}
+
+(( $+functions[_cua-driver__run] )) ||
+_cua-driver__run() {
+  local tag=$1
+  shift
+  _call_program $tag DO_NOT_TRACK=1 CUA_DRIVER_RS_TELEMETRY_ENABLED=0 ${(q)cua_driver_cmd:-cua-driver} "$@"
+}
+
+# `list-tools` prints `name: first sentence`, one tool per line, without
+# starting the daemon.
+(( $+functions[_cua-driver__tools] )) ||
+_cua-driver__tools() {
+  local -a tools
+  tools=( ${(f)"$(_cua-driver__run tools list-tools 2>/dev/null)"} )
+  tools=( ${${(M)tools:#[a-z_]##:*}/: /:} )
+  if (( ! ${#tools} )); then
+    _message 'tool name'
+    return 1
+  fi
+  _describe -t tools 'tool' tools
+}
+
+(( $+functions[_cua-driver__cursor_themes] )) ||
+_cua-driver__cursor_themes() {
+  local out
+  local -a themes
+  out=$(_cua-driver__run cursor-themes cursor-theme list --json 2>/dev/null)
+  themes=( ${(f)"$(print -r -- $out | command grep -oE '"[^"]+"' | tr -d '"')"} )
+  (( ${#themes} )) || themes=( cua.default )
+  _describe -t cursor-themes 'cursor theme' themes
+}
+
+# Custom themes only: the built-in cua.default cannot be uninstalled.
+(( $+functions[_cua-driver__custom_cursor_themes] )) ||
+_cua-driver__custom_cursor_themes() {
+  local out
+  local -a themes
+  out=$(_cua-driver__run cursor-themes cursor-theme list --json 2>/dev/null)
+  themes=( ${(f)"$(print -r -- $out | command grep -oE '"[^"]+"' | tr -d '"')"} )
+  themes=( ${themes:#cua.default} )
+  if (( ! ${#themes} )); then
+    _message 'installed custom theme id'
+    return 1
+  fi
+  _describe -t cursor-themes 'custom cursor theme' themes
+}
+
+# Live sessions from the running daemon; `sessions --json` never starts one.
+# Its "session" field is the public label, which both `revoke --session` (the
+# end_session tool) and `cursor motion --session` take.
+(( $+functions[_cua-driver__sessions] )) ||
+_cua-driver__sessions() {
+  local out
+  local -a sessions
+  out=$(_cua-driver__run sessions sessions --json 2>/dev/null)
+  sessions=( ${(f)"$(print -r -- $out | command grep -oE '"session":"[^"]+"' | cut -d'"' -f4)"} )
+  if (( ! ${#sessions} )); then
+    _message 'session (no live sessions reported)'
+    return 1
+  fi
+  _describe -t sessions 'session' sessions
+}
+
+(( $+functions[_cua-driver__connect_clients] )) ||
+_cua-driver__connect_clients() {
+  local -a clients
+  clients=(
+    'claude:Claude Code'
+    'codex:Codex'
+    'cursor:Cursor'
+    'droid:Factory Droid'
+    'claude-code:(hidden) alias of claude'
+    'factory:(hidden) alias of droid'
+  )
+  _describe -t clients 'agent' clients
+}
+
+(( $+functions[_cua-driver__mcp_clients] )) ||
+_cua-driver__mcp_clients() {
+  local -a clients
+  clients=(
+    'claude:Claude Code'
+    'codex:Codex'
+    'cursor:Cursor'
+    'antigravity:Antigravity IDE and CLI'
+    'openclaw:OpenClaw'
+    'opencode:OpenCode'
+    'hermes:Hermes'
+    'pi:Pi'
+    'prime-agent:Prime Agent'
+    'qwen:Qwen Code'
+    'droid:Factory Droid'
+    'zcode:ZCode'
+    'deepseek-harness:DeepSeek Harness'
+    'claude-code:(hidden) alias of claude'
+    'gemini:(hidden) alias of antigravity'
+    'qwen-code:(hidden) alias of qwen'
+    'factory:(hidden) alias of droid'
+  )
+  _describe -t clients 'client' clients
+}
+
+(( $+functions[_cua-driver__permissions] )) ||
+_cua-driver__permissions() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    '--json[emit machine-readable output (status)]' \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'status:show whether Cua Driver has Accessibility and Screen Recording (default)'
+        'grant:walk through the Accessibility and Screen Recording switches'
+        'vnc:approve the permission prompts through the Mac'"'"'s Screen Sharing (VNC) server'
+      )
+      _describe -t subcommands 'permissions subcommand' subcommands && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:cua-driver-permissions-${words[1]}:"
+      case ${words[1]} in
+        status)
+          _arguments $help_opts '--json[emit machine-readable output]' && ret=0
+          ;;
+        grant)
+          _arguments $help_opts && ret=0
+          ;;
+        vnc)
+          _cua-driver__permissions_vnc && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__permissions_vnc] )) ||
+_cua-driver__permissions_vnc() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+  local -a server_opt
+  server_opt=(
+    '--server=[the Mac'"'"'s Screen Sharing server, host\[:port\] (default $CUA_VNC_SERVER)]:server:_hosts'
+  )
+
+  _arguments -C \
+    $help_opts \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'shot:save a PNG of the whole screen'
+        'click:click at a pixel of the screenshot and log what it approves'
+        'type-env:type the value of an environment variable, then press Return'
+      )
+      _describe -t subcommands 'vnc action' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        shot)
+          _arguments $help_opts $server_opt '1:PNG path to write:_files -g "*.png(-.)"' && ret=0
+          ;;
+        click)
+          _arguments \
+            $help_opts \
+            $server_opt \
+            '--label=[what the click approves (required)]:label: _message "label, e.g. CuaDriver\: Accessibility"' \
+            '1:x: _message "pixel column in the screenshot"' \
+            '2:y: _message "pixel row in the screenshot"' \
+            && ret=0
+          ;;
+        type-env)
+          _arguments $help_opts $server_opt '1:environment variable:_parameters -g "*export*"' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__recording] )) ||
+_cua-driver__recording() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    $socket_opt \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'start:start trajectory recording to a directory'
+        'stop:stop trajectory recording'
+        'status:print the current recording state (default)'
+        'render:render a recorded trajectory directory to an MP4'
+      )
+      _describe -t subcommands 'recording subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        start)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '--video[also record the screen to recording.mp4]' \
+            '1:output directory:_files -/' \
+            && ret=0
+          ;;
+        stop|status)
+          _arguments $help_opts $socket_opt && ret=0
+          ;;
+        render)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '--scale=[scale factor for rendered frames]:scale: _message "scale factor (default 2.0)"' \
+            '--no-zoom[disable cursor/action zoom effects]' \
+            '--fast-forward[squeeze idle stretches between actions into 0.6 s]' \
+            '1:trajectory directory:_files -/' \
+            '2:output MP4:_files -g "*.mp4(-.)"' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# `config get` with no key prints its key list and exits before contacting
+# the daemon.
+(( $+functions[_cua-driver__config_keys] )) ||
+_cua-driver__config_keys() {
+  local out
+  local -a keys
+  out=$(_cua-driver__run config-keys config get 2>&1)
+  out=${${(M)${(f)out}:#Keys: *}#Keys: }
+  keys=( ${(s:, :)out} )
+  (( ${#keys} )) || keys=(
+    max_image_dimension version platform
+    get_window_state.max_elements get_window_state.max_depth get_window_state.timeout_ms
+    cursor.motion.style cursor.motion.timing
+    cursor.badges cursor.float cursor.halo cursor.rotate
+  )
+  _describe -t config-keys 'config key' keys
+}
+
+(( $+functions[_cua-driver__config] )) ||
+_cua-driver__config() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    $socket_opt \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'show:print the full config (default)'
+        'get:print one config key'
+        'set:set one config key'
+        'reset:reset config to defaults'
+      )
+      _describe -t subcommands 'config subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        show|reset)
+          _arguments $help_opts $socket_opt && ret=0
+          ;;
+        get)
+          _arguments $help_opts $socket_opt '1:key: _cua-driver__config_keys' && ret=0
+          ;;
+        set)
+          _arguments \
+            $help_opts \
+            $socket_opt \
+            '1:key: _cua-driver__config_keys' \
+            '2:value: _message "value to store"' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# `telemetry inspect` with an unknown event lists the fixed event names.
+(( $+functions[_cua-driver__telemetry_events] )) ||
+_cua-driver__telemetry_events() {
+  local out
+  local -a events
+  out=$(_cua-driver__run telemetry-events telemetry inspect zz-not-an-event --json 2>&1)
+  out=${out##*expected one of: }
+  events=( ${(s:, :)${out%%$'\n'*}} )
+  events=( ${(M)events:#cua_driver_[a-z_]##} )
+  (( ${#events} )) || events=(
+    cua_driver_installation_registered cua_driver_release_installed cua_driver_serve
+    cua_driver_cli_completed cua_driver_mcp_session_started cua_driver_mcp_tool_completed
+    cua_driver_mcp_startup_completed cua_driver_agent_session_started
+    cua_driver_agent_session_ended cua_driver_permissions_gate_started
+    cua_driver_permissions_gate_dismissed cua_driver_permissions_gate_completed
+    cua_driver_update_checked cua_driver_update_apply_started cua_driver_update_apply_completed
+  )
+  _describe -t events 'telemetry event' events
+}
+
+(( $+functions[_cua-driver__telemetry] )) ||
+_cua-driver__telemetry() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'enable:persistently enable telemetry'
+        'disable:persistently disable every telemetry request'
+        'status:show the effective setting and redacted identity state'
+        'reset-id:erase the installation ID and event markers'
+        'inspect:build a fixed event payload without sending it'
+        'install-event:(hidden) send the installation event (used by the installer)'
+      )
+      _describe -t subcommands 'telemetry subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        status)
+          _arguments $help_opts '--json[emit JSON]' && ret=0
+          ;;
+        inspect)
+          _arguments \
+            $help_opts \
+            '--json[emit JSON (the only output format)]' \
+            '1:event: _cua-driver__telemetry_events' \
+            && ret=0
+          ;;
+        *)
+          _arguments $help_opts && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__channel] )) ||
+_cua-driver__channel() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    '--json[emit machine-readable channel state (status)]' \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'status:show selected and current release channels (default)'
+        'set:save stable or nightly as the update channel'
+      )
+      _describe -t subcommands 'channel subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        status)
+          _arguments $help_opts '--json[emit machine-readable channel state]' && ret=0
+          ;;
+        set)
+          _arguments \
+            $help_opts \
+            '--json[emit machine-readable channel state]' \
+            '1:channel:(stable nightly)' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__autostart] )) ||
+_cua-driver__autostart() {
+  local -a subcommands
+  subcommands=(
+    'enable:register the autostart entry'
+    'disable:remove the autostart entry'
+    'status:print whether autostart is registered and running'
+    'kick:start the autostart entry now without re-logging'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t subcommands 'autostart subcommand' subcommands
+  else
+    _arguments $help_opts
+  fi
+}
+
+(( $+functions[_cua-driver__kwin_capture] )) ||
+_cua-driver__kwin_capture() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'status:show the setting, the desktop entry and the Cua KWin helper (default)'
+        'on:turn exact KWin window capture on'
+        'off:turn it off and unload the Cua KWin helper'
+      )
+      _describe -t subcommands 'kwin-capture subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        on)
+          _arguments \
+            $help_opts \
+            '--override-portal-deny[ignore a screenshot Deny saved in the desktop portal]' \
+            && ret=0
+          ;;
+        *)
+          _arguments $help_opts && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__skills] )) ||
+_cua-driver__skills() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+  local -a from_opt
+  from_opt=(
+    '--from=-[fetch from the main branch instead of the tagged release]:source:(main)'
+    '--all-platforms[keep platform-specific skill files for every platform]'
+  )
+
+  _arguments -C \
+    $help_opts \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'install:fetch the versioned skill pack and link detected agents'
+        'update:refresh the local skill pack and links'
+        'uninstall:remove agent skill links'
+        'status:report local skill-pack and per-agent link state (default)'
+        'path:print the local skill-pack path'
+      )
+      _describe -t subcommands 'skills subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        install)
+          _arguments \
+            $help_opts \
+            $from_opt \
+            '--force[re-fetch the skill pack even when the local copy is current]' \
+            && ret=0
+          ;;
+        update)
+          _arguments $help_opts $from_opt && ret=0
+          ;;
+        uninstall)
+          _arguments $help_opts '--all[also delete the local skill-pack copy]' && ret=0
+          ;;
+        *)
+          _arguments $help_opts && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__extensions] )) ||
+_cua-driver__extensions() {
+  local out
+  local -a extensions
+  out=$(_cua-driver__run extensions extension list --json 2>/dev/null)
+  extensions=( ${(f)"$(print -r -- $out | command grep -oE '"id": *"[^"]+"' | cut -d'"' -f4)"} )
+  (( ${#extensions} )) || extensions=( cua-perception )
+  extensions+=( 'perception:(hidden) alias of cua-perception' )
+  _describe -t extensions 'extension' extensions
+}
+
+# The extension parser reads every word after `extension` itself; the first
+# one must be the verb, so a bare `extension` takes no options.
+(( $+functions[_cua-driver__extension] )) ||
+_cua-driver__extension() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+  local -a source_opts
+  source_opts=(
+    '(--archive --allow-unsigned-local)--catalog=[signed local catalog]:catalog:_files -g "*.json(-.)"'
+    '(--catalog)--archive=[developer-only unsigned local archive]:archive:_files -g "*.(tar.gz|tgz)(-.)"'
+    '(--catalog)--allow-unsigned-local[explicitly select developer-only unverified mode]'
+  )
+
+  _arguments -C \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'list:list registry-known extensions and local state (default)'
+        'info:compatibility alias for installed extension status'
+        'inspect:verify and preview license, source, provenance, and hashes'
+        'status:verify installed integrity and optionally run the self-test hook'
+        'install:verify, stage, and durably activate an extension'
+        'update:verify and atomically activate a newer extension version'
+        'remove:remove a fully validated, manager-owned extension tree'
+        'path:print the exact active version directory'
+      )
+      _describe -t subcommands 'extension subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        list)
+          _arguments $help_opts $json_opt && ret=0
+          ;;
+        info)
+          _arguments $help_opts $json_opt '1:extension: _cua-driver__extensions' && ret=0
+          ;;
+        inspect)
+          _arguments \
+            $help_opts \
+            $json_opt \
+            $source_opts \
+            '1:extension: _cua-driver__extensions' \
+            && ret=0
+          ;;
+        status)
+          _arguments \
+            $help_opts \
+            $json_opt \
+            '--self-test[run the extension self-test hook (needs a name)]' \
+            '1::extension: _cua-driver__extensions' \
+            && ret=0
+          ;;
+        install|update)
+          _arguments \
+            $help_opts \
+            $source_opts \
+            '1:extension: _cua-driver__extensions' \
+            && ret=0
+          ;;
+        remove|path)
+          _arguments $help_opts '1:extension: _cua-driver__extensions' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# The perception parser takes `--image PATH` and `--capture PATH` as separate
+# words only.
+(( $+functions[_cua-driver__perception] )) ||
+_cua-driver__perception() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'parse:parse one local PNG into canonical visual regions'
+      )
+      _describe -t subcommands 'perception subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        parse)
+          _arguments \
+            $help_opts \
+            '--image[local PNG path]:png:_files -g "*.png(-.)"' \
+            '--capture[local capture source metadata JSON path]:capture JSON:_files -g "*.json(-.)"' \
+            '--json[emit canonical visual-regions JSON (required)]' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# `cursor-theme` hands every following word to the cua-cursor-theme sidecar,
+# whose `--output` takes its value as a separate word only.
+(( $+functions[_cua-driver__cursor_theme] )) ||
+_cua-driver__cursor_theme() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+  local -a dev_opt
+  dev_opt=(
+    '--development[allow the reserved com.example development namespace]'
+  )
+
+  _arguments -C \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'validate:validate a bounded dotLottie source archive'
+        'build:compile a validated dotLottie archive into a .cua-theme artifact'
+        'inspect:inspect metadata in a compiled .cua-theme artifact'
+        'preview:render a compiled theme'"'"'s representative still frames'
+        'install:install a compiled theme into the user'"'"'s theme store'
+        'list:list the built-in and installed cursor themes'
+        'uninstall:remove a custom theme from the user'"'"'s theme store'
+        'help:(hidden) print the sidecar usage'
+      )
+      _describe -t subcommands 'cursor-theme subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        validate)
+          _arguments $help_opts $dev_opt '1:source archive:_files -g "*.lottie(-.)"' && ret=0
+          ;;
+        build)
+          _arguments \
+            $help_opts \
+            $dev_opt \
+            '--output[output .cua-theme path]:theme:_files -g "*.cua-theme(-.)"' \
+            '1:source archive:_files -g "*.lottie(-.)"' \
+            && ret=0
+          ;;
+        inspect)
+          _arguments \
+            $help_opts \
+            '--json[emit machine-readable JSON]' \
+            '1:theme artifact:_files -g "*.cua-theme(-.)"' \
+            && ret=0
+          ;;
+        preview)
+          _arguments \
+            $help_opts \
+            '--output[preview output directory]:directory:_files -/' \
+            '1:theme artifact:_files -g "*.cua-theme(-.)"' \
+            && ret=0
+          ;;
+        install)
+          _arguments $help_opts '1:theme artifact:_files -g "*.cua-theme(-.)"' && ret=0
+          ;;
+        list)
+          _arguments $help_opts '--json[emit machine-readable JSON]' && ret=0
+          ;;
+        uninstall)
+          _arguments $help_opts '1:theme id: _cua-driver__custom_cursor_themes' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+(( $+functions[_cua-driver__motion_styles] )) ||
+_cua-driver__motion_styles() {
+  local -a styles
+  styles=(
+    'signature_arc:the default'
+    'spring_settle:spring settle'
+    'magnetic:magnetic'
+    'comet_swoop:comet swoop'
+    'adaptive:adaptive'
+    'classic:the previous Dubins glide'
+    'dc-signature-arc:(hidden) alias of signature_arc'
+    'dc-spring-settle:(hidden) alias of spring_settle'
+    'dc-magnetic:(hidden) alias of magnetic'
+    'dc-comet-swoop:(hidden) alias of comet_swoop'
+    'adaptive-auto:(hidden) alias of adaptive'
+    'dubins-glide:(hidden) alias of classic'
+    'dubins:(hidden) alias of classic'
+  )
+  _describe -t styles 'motion style' styles
+}
+
+(( $+functions[_cua-driver__motion_timings] )) ||
+_cua-driver__motion_timings() {
+  local -a timings
+  timings=(
+    'native:the style'"'"'s own timing'
+    'fitts:from distance and target size'
+    'fixed:--glide-ms, 1430 ms when 0'
+    'relaxed:(hidden) relaxed preset'
+    'steady:(hidden) steady preset'
+    'calm:(hidden) calm preset'
+    'deliberate:(hidden) deliberate preset'
+  )
+  _describe -t timings 'motion timing' timings
+}
+
+(( $+functions[_cua-driver__motion_effects] )) ||
+_cua-driver__motion_effects() {
+  local states='((on\:"turn the effect on" off\:"turn the effect off" default\:"use the style own choice" true\:"(hidden) alias of on" false\:"(hidden) alias of off"))'
+  _values -s , 'effect' \
+    "trail[cursor trail]:state:$states" \
+    "glow[glow]:state:$states" \
+    "magnet[magnet]:state:$states" \
+    "ripple[ripple]:state:$states" \
+    "squish[squish]:state:$states"
+}
+
+(( $+functions[_cua-driver__cursor] )) ||
+_cua-driver__cursor() {
+  local curcontext="$curcontext" state state_descr line ret=1
+  local -A opt_args
+
+  _arguments -C \
+    $help_opts \
+    '(-)1: :->subcommand' \
+    '(-)*::arg:->args' \
+    && ret=0
+
+  case $state in
+    subcommand)
+      local -a subcommands
+      subcommands=(
+        'motion:set the cursor'"'"'s motion style, timing and effects'
+      )
+      _describe -t subcommands 'cursor subcommand' subcommands && ret=0
+      ;;
+    args)
+      case ${words[1]} in
+        motion)
+          _arguments \
+            $help_opts \
+            '--session=[public label of the session that owns the cursor]:session: _cua-driver__sessions' \
+            '--style=[motion style]:style: _cua-driver__motion_styles' \
+            '--timing=[motion timing]:timing: _cua-driver__motion_timings' \
+            '--effects=[comma-separated name=on|off|default]:effects: _cua-driver__motion_effects' \
+            '--glide-ms=[move duration for fixed timing (1430 when 0)]:milliseconds: _message "milliseconds"' \
+            '--socket=[override the daemon socket path]:socket:_files' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+_cua-driver "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
