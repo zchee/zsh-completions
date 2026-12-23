@@ -33,11 +33,30 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.6.1 (Google Antigravity CLI)
+# agy 1.6.3 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.6.1 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.6.3 but appear
 # in no `--help` output.
+#
+# 1.6.3 over 1.6.1 (compared with the 1.6.1 binary; whether a change came
+# in 1.6.2 or 1.6.3 is not known, and neither changelog names them):
+# `agy plugin uninstall|enable|disable` take `<name>[@<marketplace>]`;
+# 1.6.1 rejected the `@` form as "not found or invalid". The marketplace
+# only guards the operation ("plugin X from M is not installed"), because
+# plugins are installed one directory per name, so a bare name is never
+# ambiguous. After `<name>@` the marketplace is completed from that
+# plugin's `source` in `plugin list --json`, except the import origins
+# `antigravity` (local and agy-format plugins), `claude-code` and
+# `gemini-cli`, which are not marketplaces. The first two were seen in
+# real listings and are rejected after `@`; `gemini-cli` is read from the
+# binary's strings, and its exact spelling is unconfirmed. `plugin link
+# <marketplace> <target>` is no longer in the `agy plugin` usage text, but
+# the verb table still dispatches it, so it is now hidden. `plugin import`
+# now rejects every option other than --force ("only --force is
+# supported") instead of reading it as a source path. The 131 registered
+# flags, the retired flags and every other subcommand's --help are the same
+# as in 1.6.1.
 #
 # 1.6.1 over 1.6.0: one new documented verb, `agy remote-control unpair
 # <number>`, which unpairs a connected device by its number in
@@ -99,7 +118,9 @@
 # the hidden set, marked retired, so a later diff does not report them as new.
 #
 # `agy --help` lists all nineteen documented top-level subcommands and `agy
-# plugin` all nine of its verbs. The hidden subcommands are:
+# plugin` eight of its nine verbs. The hidden subcommands are:
+#   - `agy plugin link <marketplace> <target>`, which generates a link to a
+#     marketplace; dropped from the usage text after 1.6.1.
 #   - `agy remote-control serve`, the foreground daemon that `start` registers
 #     with launchd/systemd. It takes no options of its own (the daemon's
 #     global flags go before `remote-control`) and refuses to run before
@@ -126,7 +147,8 @@
 #     as `unknown subcommand: -h`.
 #   - the other `plugin` verbs parse no flags except `list --json` and
 #     `import --force`: `agy plugin uninstall -h` tries to uninstall a plugin
-#     literally named `-h`, and `list` rejects `-h` as an unknown option.
+#     literally named `-h`, and `list` and `import` reject `-h` as an unknown
+#     option.
 # None of those exceptions are offered below.
 #
 # -----------------------------------------------------------------------------
@@ -313,15 +335,36 @@ _agy__mcp_servers() {
   fi
 }
 
-# `plugin list --json` is an array of objects; only their own `name` keys sit
-# at four spaces of indentation.
+# `plugin list --json` is an array of objects; only their own `name` and
+# `source` keys sit at four spaces of indentation, `name` first. `source` is
+# the marketplace for a marketplace install and an import origin otherwise;
+# only a marketplace is accepted after `<name>@`.
 _agy__installed_plugins() {
-  local -a plugins
+  local row name expl
+  local -a plugins marketplaces
+  local -A origin
 
   _agy__state_args
-  plugins=( ${(f)"$(_call_program plugins agy ${reply} plugin list --json 2>/dev/null </dev/null |
-    sed -n 's/^    "name": "\(.*\)",\{0,1\}$/\1/p')"} )
-  plugins=( ${(u)plugins:#} )
+  for row in ${(f)"$(_call_program plugins agy ${reply} plugin list --json 2>/dev/null </dev/null |
+    sed -n -e 's/^    "name": "\(.*\)",\{0,1\}$/N\1/p' -e 's/^    "source": "\(.*\)",\{0,1\}$/S\1/p')"}; do
+    case ${row} in
+      N?*) name=${row#N}; plugins+=( ${name} ) ;;
+      S?*) [[ -n ${name} ]] && origin[${name}]=${row#S} ;;
+    esac
+  done
+  plugins=( ${(u)plugins} )
+
+  if [[ ${PREFIX} == *@* ]]; then
+    name=${PREFIX%%@*}
+    compset -P '*@'
+    marketplaces=( ${origin[${name}]:#(antigravity|claude-code|gemini-cli)} )
+    if (( ${#marketplaces} )); then
+      _wanted marketplaces expl "marketplace ${name} was installed from" compadd -- ${marketplaces}
+    else
+      _agy__message "marketplace (${name} was not installed from one)"
+    fi
+    return
+  fi
 
   if (( ${#plugins} )); then
     _describe -t plugins 'plugin' plugins
@@ -364,7 +407,7 @@ _agy__plugin_commands() {
     'help:show plugin help'
     'import:import plugins from gemini or claude'
     'install:install a plugin (supports plugin@marketplace)'
-    'link:generate link to a marketplace'
+    'link:(hidden) generate link to a marketplace'
     'list:list installed plugins'
     'uninstall:uninstall a plugin'
     "validate:check a plugin's manifest and files"
