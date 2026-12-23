@@ -35,13 +35,13 @@
 #
 # https://github.com/xai-org/grok-build
 #
-# grok 1.0.117 (0255166865f1) [alpha]
+# grok 1.0.119 (f3ac88c6cbf8) [alpha]
 #
 # Also bound to `gork`: the installer puts grok, gork and agent in
 # ~/.grok/bin as links to one binary, and `completions --name` takes
 # grok|gork only. `agent` is left unbound, being a generic command name.
 #
-# Base: `grok completions zsh` from the 1.0.117 binary. Its shipped output
+# Base: `grok completions zsh` from the 1.0.119 binary. Its shipped output
 # already works around the optional root `[PROMPT]` positional making
 # subcommand dispatch read the wrong word and break `grok worktree <TAB>` —
 # do not re-fix it.
@@ -108,7 +108,7 @@
 #          --trust-folder (--trust), --worktree-base (--worktree-ref),
 #          --new-session-id (--session-id), --disable-auto-update
 #          (--no-auto-update), --single-turn (--no-wait-for-background),
-#          --workspace (--cwd), -V (-v)
+#          --workspace (--cwd), -V (-v), -H (--header)
 #        * every scope: --approve-mcps, --skip-worktree-setup and
 #          --warm-request-context (--disable-indexing)
 #        * agent: --yolo; login: --oidc (--oauth); clone: --bind-ignored
@@ -127,19 +127,20 @@
 # The alias name itself carries two of them, so the spelling on the command
 # line grows two more; the two-hyphen form is rejected.
 #
-# Changed since 1.0.113: nothing on the command line. The generated script,
+# Changed since 1.0.117: nothing on the command line. The generated script,
 # the hidden flags and commands, and the accepted scope of every hidden alias
-# are the same; a full alias scan of the 1.0.117 binary found no new one.
-# 1.0.113 had added a documented root --fork, dropped the exclusion between
-# -r/--resume and -c/--continue, and added the hidden --workspace (root
-# --cwd) and `completions --name` (grok|gork).
+# are the same, and the byte runs new in the 1.0.119 binary hold no new alias.
+# Added here: -H, a hidden short alias of the hidden root --header. It was
+# already in 1.0.117 and earlier; the first sweep of every short flag at
+# every path found it. That sweep skips `wrap`, which runs its arguments as
+# a command.
 #
 # Visible aliases (`v`, `disk-usage`, `worktree ls`, `plugin rm`/`remove`,
 # `--effort`, `--ref`, `login --device-code` and the rest) appear in a
 # trailing "[aliases: ...]" note in `--help` and are emitted by the generated
 # script, so they are completable without being hidden.
 #
-# Every item was verified against grok 1.0.117 as shipped.
+# Every item was verified against grok 1.0.119 as shipped.
 #
 # -----------------------------------------------------------------------------
 
@@ -206,6 +207,7 @@ stream-json\:"NDJSON events\: \`system\`, \`user\`, \`assistant\`, \`thinking\`,
 '*--tools=[Built-in tools to allow (comma-separated, repeatable; the lists join)]:TOOLS:_default' \
 '*--disallowed-tools=[Built-in tools to remove (comma-separated, repeatable; the lists join)]:TOOLS:_default' \
 '*--header=[(hidden) Header to add to each turn'\''s model requests, as '\''Name\: Value'\'' (daemon sessions only). Repeatable]:HEADER:_default' \
+'*-H+[(hidden alias for --header) Header to add to each turn'\''s model requests, as '\''Name\: Value'\'' (daemon sessions only). Repeatable]:HEADER:_default' \
 '--harness=[(hidden) Internal harness override for each turn (headless, daemon sessions only)]:HARNESS:_default' \
 '--conversation-history-file=[(hidden) File of prior messages the first prompt carries (headless, daemon sessions only)]:PATH:_files' \
 '--mode=[(hidden) Conversation mode the session starts in (\`ask\`\: daemon sessions only)]:MODE:((ask\:"Read-only questions and answers"
