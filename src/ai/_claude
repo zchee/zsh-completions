@@ -35,11 +35,17 @@
 #
 # https://github.com/anthropics/claude-code
 #
-# 2.1.333 (Claude Code)
+# 2.1.357 (Claude Code)
+#
+# Since 2.1.339 the binary is a `bun build --compile --aot` build with no
+# JavaScript in it. Candidates for this file came from bun-aot-decompiler's
+# pseudo-JS of 2.1.357 (string constants in registration order, with the
+# Commander method reads between them) and from a `--help` walk of every
+# path; the binary itself decided what stays.
 #
 # `--help` is not authoritative here: it short-circuits before option
 # validation, so even a bogus flag prints usage. Every item below was instead
-# confirmed against 2.1.333 by ending a probe in an unknown sentinel flag —
+# confirmed against 2.1.357 by ending a probe in an unknown sentinel flag —
 # `claude <path> <flag> [value] --zz-definitely-not-a-flag` — which makes
 # Commander abort during option parsing, so it names the first unknown flag
 # and no command action ever runs. `remote-control` has its own parser, which
@@ -47,25 +53,31 @@
 #
 # Items marked "(hidden)" are accepted but suppressed from `--help`:
 #   * commands:  import-conversations, remote-control (aliases rc, remote,
-#                sync, bridge), sandbox (+ its install/status/uninstall
+#                sync, bridge), sandbox (+ its install/run/status/uninstall
 #                subcommands), project (+ purge): the old spelling of
-#                `purge`, kept as a deprecated alias
+#                `purge`, kept as a deprecated alias; approvals eval and
+#                code-review eval (+ export/init/run/show, and find, which
+#                is hidden from those trees' own listings too; code-review
+#                also has label); plugin migrate and plugin search
 #   * root:      --advisor --agent-color --agent-id --agent-name --agent-type
 #                --agents-view-if-allowed
 #                --allow-other-models --append-subagent-system-prompt
 #                --append-subagent-system-prompt-file
 #                --append-system-prompt-file --await-claim --await-initialize
-#                --channels --client-data-url --correlation-id
+#                --channels --checkout-stand-in --client-data-url
+#                --correlation-id
 #                --dangerously-load-development-channels
 #                --debug-to-stderr --deep-link-cwd-b64 --deep-link-last-fetch
 #                --deep-link-origin --deep-link-repo --enable-auth-status
 #                --enable-auto-mode --fast-mode --forward-home-settings
 #                --handle-uri --hold-repository-while-parked
-#                --host-auth-is-org-sign-in --ignore-persisted-trust
+#                --host-auth-is-org-sign-in --host-keeps-route
+#                --ignore-persisted-trust
 #                --include-unsupported-models
 #                --inherit-permission-mode --init --init-only
 #                --initialize-fields --instruction-dirs
-#                --launch-model-request --lead-verify-key --maintenance
+#                --launch-model-request --lead-shell-folder
+#                --lead-verify-key --maintenance
 #                --managed-settings --managed-settings-in-initialize
 #                --max-thinking-tokens --max-turns
 #                --messaging-socket-path --metadata --on-branch
@@ -75,22 +87,30 @@
 #                --prefill-b64 --proactivity --project-config-root --rc --ref
 #                --remote --reply-on-resume --resume-drops-turn
 #                --resume-session-at --rewind-files --runner-declares
-#                --sdk-url --session-began-as-copy --session-mirror
-#                --system-prompt-file --task-budget
-#                --team-name --teammate-mode --thinking --thinking-display
+#                --sdk-url --self-hosted-runner-wizard
+#                --session-began-as-copy --session-mirror
+#                --stand-in-rules-from-checkout --system-prompt-file
+#                --task-budget --team-name --teammate-mode --thinking
+#                --thinking-display --tree-ready-file
 #                --update --upgrade
 #                --watch-artifact --watch-artifact-no-autoreact --workload
 #   * agents:    --inherit-permission-mode --managed-settings
 #                --plugin-dir-no-mcp
 #   * auth login: --gateway-json --organization-gateway
 #   * auth logout: --json
-#   * mcp add:   --web; --xaa (documented where XAA is enabled, hidden
-#                otherwise)
+#   * mcp list:  --json
 #   * plugin eval init: --interview
 #   * plugin install: --replace
-#   * plugin list: --locked-off
+#   * plugin list: --hooks --locked-off
 #   * plugin marketplace add: --from-link --resolve-only
-#   * remote-control: --allow-unattended-tool-calls
+#   * remote-control: --allow-unattended-tool-calls --fence-worktrees
+#                --forget-environment --host-channel --keep-environment
+#                --no-tool-hosting (the binary has no help text for
+#                --fence-worktrees and --host-channel; the others are
+#                described from its error messages); --only-plugins, a mode
+#                of its own that takes only --here, --config, --tools,
+#                --switch-account and --stop besides (its usage message
+#                lists them; none of them appears in `--help`)
 #   * --cowork on plugin configure/details/disable/enable/install/list/prune/
 #     restore-set-aside/uninstall/update/validate and plugin marketplace
 #     add/list/remove/update — and only those: `plugin init`, `plugin tag`
@@ -128,10 +148,16 @@
 # option" for each of them, as it does for this account, so they are left
 # out. They are not a setting the user can turn on.
 #
-# `mcp xaa` and its setup/login/show/clear subcommands are not merely hidden:
-# they are registered only when CLAUDE_CODE_ENABLE_XAA is set, so without it
-# `claude mcp xaa --help` answers with `claude mcp` help. They are completed
-# anyway, for the environments that do set it.
+# `mcp xaa` (setup/login/show/clear) and `mcp add --xaa` were removed in
+# 2.1.352 together with the CLAUDE_CODE_ENABLE_XAA sign-in, as the changelog
+# embedded in the binary says. With that variable set, 2.1.357 still answers
+# `claude mcp xaa --help` with `claude mcp` help and rejects `--xaa`.
+#
+# `mcp add --web` was hidden in 2.1.333 and is documented now.
+#
+# `gateway --config` is a required option. Commander reports a missing
+# required option before an unknown one, so a sentinel probe of `gateway`
+# needs `--config <path>` on the line first.
 #
 # Scope is not uniform: root `--remote` is hidden while `plugin tag --remote`
 # is documented, and a flat flag-to-hidden map will report that as a mismatch.
@@ -158,7 +184,19 @@
 # the per-module child that `plugin validate` spawns. The binary accepts
 # every one of them, but they exist for Claude Code to spawn its own
 # children, for the per-session `gh` shim it writes, and for the Chrome
-# extension host to start a stdio server; nobody types them.
+# extension host to start a stdio server; nobody types them. The same holds
+# for --ant-computer-use-host, --computer-use-helper and --voice-call-helper,
+# new in the binary's strings beside the helper processes they start; they
+# were not probed, because a probe would start the helper.
+#
+# `remote-control-only-plugins <plugins...>` is a root command with no
+# description: it is what `claude remote-control --only-plugins <plugin>`
+# turns into, so the `--only-plugins` spelling is completed instead. That
+# mode's own parser prints its usage for any word it does not take, the
+# sentinel included, so its companion flags come from that usage message.
+# `--dangerously-skip-sandbox` is named only by a managed setting's
+# description as something this mode "may take"; no probe could confirm it,
+# so it is left out.
 #
 # Also not completed, for the same reason: the hidden commands that the VS
 # Code extension and Claude Desktop run — design-login, edit-chrome-settings,
@@ -217,8 +255,10 @@ _claude__models() {
     'claude-fable-5-2:full Claude model name'
     'claude-fable-5-1:full Claude model name'
     'claude-fable-5:full Claude model name'
+    'claude-opus-5-6:full Claude model name'
     'claude-opus-5-5:full Claude model name'
     'claude-opus-5:full Claude model name'
+    'claude-sonnet-5-6:full Claude model name'
     'claude-sonnet-5-5:full Claude model name'
     'claude-sonnet-5:full Claude model name'
     'claude-haiku-5-5:full Claude model name'
@@ -380,8 +420,7 @@ _claude__mcp_add_specs() {
     '(-h --help)'{-h,--help}'[display help for command]'
     '(-s --scope)'{-s+,--scope=}'[configuration scope]:scope:_claude__scopes'
     '(-t --transport)'{-t+,--transport=}'[transport type]:transport:_claude__mcp_transports'
-    '--web[(hidden) add the server as a claude.ai connector instead of to local config]'
-    '--xaa[(hidden) enable XAA (SEP-990) for this server]'
+    '--web[add the server to claude.ai as a connector, not to local config]'
   )
 }
 
@@ -544,11 +583,14 @@ _claude__autocompact_sizes() {
 # it: `_omc` drops the names omc registers itself, which never reach claude.
 _claude__top_command_list() {
   reply=(
+    'accept-program:let Claude Code run a moved or newly installed program, such as git or bwrap'
     'agents:manage background agents'
+    'approvals:(hidden) test Claude Approvals classifiers (approvals eval)'
     'attach:open a background session in this terminal'
     'auth:manage authentication'
     'auto-mode:inspect or reset auto mode configuration'
     'bridge:(hidden) alias for remote-control'
+    'code-review:(hidden) test code review on a repo (code-review eval)'
     'doctor:check the health of your Claude Code installation'
     'gateway:run the enterprise auth/telemetry gateway'
     'import:import config from another AI coding agent into Claude Code'
@@ -620,7 +662,6 @@ _claude__mcp_commands() {
     'remove:remove an MCP server'
     'reset-project-choices:reset project-scoped MCP approvals'
     'serve:start the Claude Code MCP server'
-    'xaa:(hidden) manage the XAA (SEP-990) IdP connection'
   )
   _describe 'mcp command' commands
 }
@@ -640,11 +681,13 @@ _claude__plugin_commands() {
     'install:install a plugin'
     'list:list installed plugins'
     'marketplace:manage Claude Code marketplaces'
+    'migrate:(hidden) move installed plugins to their new marketplace'
     'new:scaffold a new plugin'
     'prune:remove auto-installed dependencies no longer needed'
     'remove:uninstall an installed plugin'
     'restore-set-aside:give a plugin back the options and secrets set aside when an organization marketplace replaced its source'
     'rm:uninstall an installed plugin'
+    'search:(hidden) search the Anthropic Directory for plugins to install'
     'tag:create a git tag for a plugin release'
     'test:run a mod tests'
     'uninstall:uninstall an installed plugin'
@@ -672,6 +715,7 @@ _claude__top_option_specs() {
     '--add-dir=[additional directories to allow tool access to]:directory:_files -/'
     '--agent=[agent for the current session]:agent: _claude__message "agent"'
     '--agents=[JSON object defining custom agents, or with --print a file that holds one]:json object or file:_files'
+    '--allow-account-switch[when resuming, let your current sign-in continue a session started with another account or an API key (only with --print)]'
     '--allow-dangerously-skip-permissions[allow bypassing all permission checks as an option]'
     '(--allowedTools --allowed-tools)--allowedTools=[comma- or space-separated list of allowed tools]:tools:_claude__tool_names'
     '(--allowedTools --allowed-tools)--allowed-tools=[comma- or space-separated list of allowed tools]:tools:_claude__tool_names'
@@ -750,6 +794,7 @@ _claude__top_option_specs() {
     '--await-claim[(hidden) start as a pre-warmed spare that waits for an SDK host claim_session request]'
     '--await-initialize[(hidden) read the initialize control request from stdin during startup]'
     '*--channels=[(hidden) MCP servers whose channel notifications register this session]:servers: _claude__message "servers"'
+    '--checkout-stand-in=[(hidden) pairs of a checkout and a folder\: take the checkout instructions, skills and other configuration from the folder]:checkout and folder: _claude__message "checkout folder pairs"'
     '--client-data-url=[(hidden) URL for a signed configuration document]:url:_urls'
     '--correlation-id=[(hidden) opaque id echoed back to the environment orchestrator]:id: _claude__message "id"'
     '*--dangerously-load-development-channels=[(hidden) load channel servers not on the approved allowlist]:servers: _claude__message "servers"'
@@ -765,6 +810,7 @@ _claude__top_option_specs() {
     '--handle-uri[(hidden) handle a claude-cli:// deep link; the URI must be the last argument]:uri: _claude__message "deep link uri"'
     '--hold-repository-while-parked[(hidden) on a pre-warmed spare, keep the checkout MCP servers, plugins and hooks waiting until the claim (requires --await-claim)]'
     '--host-auth-is-org-sign-in[(hidden) the host-managed ANTHROPIC_AUTH_TOKEN is an organization sign-in]'
+    '--host-keeps-route[(hidden) keep a repository settings from choosing the provider, address or key (host programs only)]'
     '--ignore-persisted-trust[(hidden) honor no persisted workspace trust record in this process (set by an IDE host)]'
     '--include-unsupported-models[(hidden) offer models your account can use that this version does not know]'
     '--inherit-permission-mode=[(hidden) permission mode carried from a parent session, used only when nothing else configures one]:mode:_claude__permission_modes'
@@ -773,6 +819,7 @@ _claude__top_option_specs() {
     '--initialize-fields=[(hidden) read these fields of the initialize control request in place of their flags (requires --await-initialize)]:fields: _claude__initialize_fields'
     '--instruction-dirs=[(hidden) load instruction files from these added directories, as a JSON list of absolute paths]:json: _claude__message "JSON list of absolute paths"'
     '--launch-model-request=[(hidden) model request carried into a background session launch]:model:_claude__models'
+    '--lead-shell-folder=[(hidden) the folder where shell start-up files run, after the team lead entered a worktree]:path:_files -/'
     '--lead-verify-key=[(hidden) launch time and public key that checks the team lead messages]:time.key: _claude__message "time.key"'
     '--maintenance[(hidden) run Setup hooks with maintenance trigger, then continue]'
     '--managed-settings=[(hidden) policy-tier settings JSON from a spawning parent process]:json: _claude__message "json"'
@@ -801,14 +848,17 @@ _claude__top_option_specs() {
     '--rewind-files=[(hidden) restore files to state at the specified user message and exit]:user-message-id: _claude__message "user-message-id"'
     '--runner-declares=[(hidden) capabilities the session runner declares, comma-separated]:names: _claude__message "names"'
     '--sdk-url=[(hidden) use a remote WebSocket endpoint for SDK I/O streaming]:url: _claude__message "url"'
+    '--self-hosted-runner-wizard[(hidden) registered without help text; passed by the self-hosted setup flow]'
     '--session-began-as-copy=[(hidden) 1 when the server began this session as a copy of another]:value:(1)'
     '--session-mirror[(hidden) emit transcript_mirror frames on stdout (SDK-internal)]'
+    '--stand-in-rules-from-checkout[(hidden) the --checkout-stand-in folder holds the checkout own deny rules and nothing else]'
     '(--system-prompt --system-prompt-file)--system-prompt-file=[(hidden) read the system prompt from a file]:file:_files'
     '--task-budget=[(hidden) API-side task budget in tokens]:tokens: _claude__message "tokens"'
     '--team-name=[(hidden) team name for teammate coordination]:name: _claude__message "name"'
     '--teammate-mode=[(hidden) how to spawn teammates]:mode:(auto tmux iterm2 in-process)'
     '--thinking=[(hidden) thinking mode]:mode:(enabled adaptive disabled)'
     '--thinking-display=[(hidden) how thinking content appears in the response]:display:(summarized omitted highlights)'
+    '--tree-ready-file=[(hidden) tools and hooks wait until this file says ready (SDK use only; requires --project-config-root)]:file:_files'
     '(- 1 *)--update[(hidden) as the only argument, the same as the update command]'
     '(- 1 *)--upgrade[(hidden) as the only argument, the same as the update command]'
     '(--watch-artifact --watch-artifact-no-autoreact)--watch-artifact=[(hidden) watch a Claude artifact for new versions and comments]:artifact: _claude__message "artifact"'
@@ -1006,7 +1056,12 @@ _claude__complete_mcp() {
         '(-h --help)'{-h,--help}'[display help for command]' \
         '1:server name: _claude__message "server name"'
       ;;
-    list|reset-project-choices)
+    list)
+      _arguments -s \
+        '--json[(hidden) write one line of JSON per server]' \
+        '(-h --help)'{-h,--help}'[display help for command]'
+      ;;
+    reset-project-choices)
       _claude__complete_help_only_leaf
       ;;
     login)
@@ -1032,66 +1087,9 @@ _claude__complete_mcp() {
         '--verbose[override verbose mode setting from config]' \
         '(-h --help)'{-h,--help}'[display help for command]'
       ;;
-    xaa)
-      _claude__complete_mcp_xaa
-      ;;
     help)
       _arguments -s \
         '1:mcp command:_claude__mcp_commands' \
-        '(-h --help)'{-h,--help}'[display help for command]'
-      ;;
-  esac
-}
-
-_claude__mcp_xaa_commands() {
-  local -a commands
-  commands=(
-    'setup:configure the IdP connection (one-time setup)'
-    'login:cache an IdP id_token so XAA-enabled servers authenticate silently'
-    'show:show the current IdP connection config'
-    'clear:clear the IdP connection config and cached id_token'
-    'help:display help for command'
-  )
-  _describe 'xaa command' commands
-}
-
-_claude__complete_mcp_xaa() {
-  local curcontext="$curcontext" state line
-  typeset -A opt_args
-
-  _arguments -C -s \
-    '(-h --help)'{-h,--help}'[display help for command]' \
-    '1:xaa command:->command' \
-    '*::xaa argument:->args'
-
-  case $state in
-    command)
-      _claude__mcp_xaa_commands
-      return
-      ;;
-  esac
-
-  case $words[1] in
-    setup)
-      _arguments -s \
-        '--issuer=[IdP issuer URL (OIDC discovery)]:url: _claude__message "url"' \
-        '--client-id=[Claude Code client_id at the IdP]:id: _claude__message "id"' \
-        '--client-secret[read IdP client secret from MCP_XAA_IDP_CLIENT_SECRET env var]' \
-        '--callback-port=[fixed loopback callback port]:port: _claude__message "port"' \
-        '(-h --help)'{-h,--help}'[display help for command]'
-      ;;
-    login)
-      _arguments -s \
-        '--force[ignore any cached id_token and re-login]' \
-        '--id-token=[write a pre-obtained id_token directly to cache]:jwt: _claude__message "jwt"' \
-        '(-h --help)'{-h,--help}'[display help for command]'
-      ;;
-    show|clear)
-      _claude__complete_help_only_leaf
-      ;;
-    help)
-      _arguments -s \
-        '1:xaa command:_claude__mcp_xaa_commands' \
         '(-h --help)'{-h,--help}'[display help for command]'
       ;;
   esac
@@ -1313,11 +1311,23 @@ _claude__complete_plugin() {
         '--data-size=-[measure each installed plugin saved data directory, or only the named one (requires --json)]::plugin: _claude__message "plugin"' \
         '--json[output as JSON]' \
         '--cowork[(hidden) use cowork_plugins directory]' \
+        '--hooks[(hidden) say why a session here would not run each plugin hooks (requires --json)]' \
         '--locked-off[(hidden) include built-in plugins your organization settings turn off (requires --json)]' \
         '(-h --help)'{-h,--help}'[display help for command]'
       ;;
     marketplace)
       _claude__complete_plugin_marketplace
+      ;;
+    migrate)
+      _arguments -s \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '(-y --yes)'{-y,--yes}'[move the plugins instead of listing them]'
+      ;;
+    search)
+      _arguments -s \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '--json[output as JSON]' \
+        '*::search word: _claude__message "search word"'
       ;;
     remove|rm|uninstall)
       _arguments -s \
@@ -1371,9 +1381,11 @@ _claude__complete_install() {
     '::target:_claude__install_targets'
 }
 
+# `--config` is required; `--check` runs the named checks and exits.
 _claude__complete_gateway() {
   _arguments -s \
-    '--config=[path to gateway YAML config]:path:_files' \
+    '*--check=[run these checks (comma or space-separated) and exit without starting]:check:(config)' \
+    '--config=[path to gateway YAML config (required)]:path:_files' \
     '(-h --help)'{-h,--help}'[display help for command]'
 }
 
@@ -1387,19 +1399,42 @@ _claude__remote_control_spawn_modes() {
   _describe 'spawn mode' modes
 }
 
+_claude__only_plugins_config_keys() {
+  compadd -S '' -- claude-science.work_folder=
+}
+
 # remote-control parses its own arguments rather than through Commander, so
 # these come from that parser: `--debug` takes a filter only with `=`, and
 # `--settings` takes a file path, never a JSON string. Reattaching (-c,
 # --session-id) excludes the options that shape new sessions.
+#
+# `--only-plugins` switches to a mode with a parser of its own, which takes
+# nothing but the five options its usage message names.
 _claude__complete_remote_control() {
+  if (( ${words[(I)--only-plugins(|=*)]} )); then
+    _arguments -s \
+      '--only-plugins=[(hidden) share only these plugins of your claude.ai catalog]:plugin[,plugin]: _claude__message "plugin[,plugin] or plugin@claudeai-marketplace"' \
+      '--here[(hidden) with --only-plugins, work in this folder]' \
+      '*--config=[(hidden) with --only-plugins, set claude-science.work_folder]:key=value: _claude__only_plugins_config_keys' \
+      '--tools=[(hidden) with --only-plugins, the built-in tools the session may use]:tools:_values -s , tool Bash Read Write Edit' \
+      '--switch-account[(hidden) with --only-plugins, sign in again or as another account]' \
+      '--stop[(hidden) with --only-plugins, stop what this mode started]'
+    return
+  fi
   _arguments -s \
-    '(-c --continue --session-id --spawn --capacity --create-session-in-dir --no-create-session-in-dir --allow-unattended-tool-calls)'{-c,--continue}'[reattach to the session last recorded for this directory]' \
-    '(-c --continue --session-id --spawn --capacity --create-session-in-dir --no-create-session-in-dir --allow-unattended-tool-calls)--session-id=[reattach to a specific session by ID]:session id: _claude__message "session id"' \
+    '--only-plugins=[(hidden) share only these plugins of your claude.ai catalog, in a mode of its own]:plugin[,plugin]: _claude__message "plugin[,plugin] or plugin@claudeai-marketplace"' \
+    '(-c --continue --session-id --spawn --capacity --create-session-in-dir --no-create-session-in-dir --allow-unattended-tool-calls --keep-environment --forget-environment)'{-c,--continue}'[reattach to the session last recorded for this directory]' \
+    '(-c --continue --session-id --spawn --capacity --create-session-in-dir --no-create-session-in-dir --allow-unattended-tool-calls --keep-environment --forget-environment)--session-id=[reattach to a specific session by ID]:session id: _claude__message "session id"' \
     '(-c --continue --session-id)--spawn=[spawn mode]:mode:_claude__remote_control_spawn_modes' \
     '(-c --continue --session-id)--capacity=[max concurrent sessions in worktree or same-dir mode]:N: _claude__message "N"' \
     '(-c --continue --session-id --create-session-in-dir --no-create-session-in-dir)--create-session-in-dir[pre-create a session in the current directory (default)]' \
     '(-c --continue --session-id --create-session-in-dir --no-create-session-in-dir)--no-create-session-in-dir[do not pre-create a session in the current directory]' \
-    '(-c --continue --session-id)--allow-unattended-tool-calls[(hidden) let sessions run commands on this computer without a person approving each one]' \
+    '(-c --continue --session-id --no-tool-hosting)--allow-unattended-tool-calls[(hidden) let sessions run commands on this computer without a person approving each one]' \
+    '--fence-worktrees[(hidden) registered without help text]' \
+    '(-c --continue --session-id --keep-environment)--forget-environment[(hidden) forget the environment (not with --keep-environment, --session-id or --continue)]' \
+    '--host-channel[(hidden) registered without help text]' \
+    '(-c --continue --session-id --forget-environment)--keep-environment[(hidden) keep the environment (requires --no-create-session-in-dir)]' \
+    '(--allow-unattended-tool-calls)--no-tool-hosting[(hidden) turn off tool hosting (not with options that offer the folder, such as --allow-unattended-tool-calls)]' \
     '--name=[name for the session (shown in claude.ai/code)]:name: _claude__message "name"' \
     '--remote-control-session-name-prefix=[prefix for auto-generated session names]:prefix: _claude__message "prefix"' \
     '--permission-mode=[permission mode for new sessions]:mode:_claude__permission_modes' \
@@ -1435,6 +1470,7 @@ _claude__sandbox_commands() {
   local -a commands
   commands=(
     'install:install the Windows sandbox user and network filters'
+    'run:run a program in a Windows MXC container, passing on its input, output and exit status'
     'status:print the effective sandbox posture and the Windows install state as JSON'
     'uninstall:remove the Windows sandbox account and network filters, then list what stays behind'
     'help:display help for command'
@@ -1461,6 +1497,12 @@ _claude__complete_sandbox() {
   case $words[1] in
     install|status)
       _claude__complete_help_only_leaf
+      ;;
+    run)
+      _arguments -s \
+        '*--env=[set this environment variable for the program, or pass it on]:name[=value]: _claude__message "name[=value]"' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '(-)*:::program and its arguments: _normal'
       ;;
     uninstall)
       _arguments -s \
@@ -1547,6 +1589,218 @@ _claude__complete_project() {
   esac
 }
 
+_claude__complete_accept_program() {
+  _arguments -s \
+    '(-h --help)'{-h,--help}'[display help for command]' \
+    '1::program path:_files'
+}
+
+# Classifiers are directories .claude/classifiers/<name>/ at the top of the
+# repository, each holding a def.yml. Local glob, no subprocess beyond git.
+_claude__approvals_classifiers() {
+  local top
+  local -a dirs
+  top=$(_call_program git-toplevel git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+  dirs=( "$top"/.claude/classifiers/*(N/:t) )
+  if (( ${#dirs} )); then
+    compadd "$@" -a dirs
+  else
+    _claude__message 'classifier'
+  fi
+}
+
+_claude__eval_run_names() {
+  _claude__message 'run name (from show --history)'
+}
+
+# `claude approvals` and `claude code-review` alone are prompts: argv
+# dispatch routes only `approvals eval` and `code-review eval` here, and
+# `find` is left out of both trees' own listings.
+_claude__approvals_eval_commands() {
+  local -a commands
+  commands=(
+    'export:zip config.yaml and cases.yaml, without results, as <repo>-evals.zip in the eval folder'
+    'find:(hidden) list reverts and fixes in the git history'
+    'help:display help for command'
+    'init:set up the eval folder in the classifier own folder'
+    'run:run the classifier on every case and compare its answers (each is a paid model run)'
+    'show:print the eval set size and the last whole run, or one case of it'
+  )
+  _describe 'approvals eval command' commands
+}
+
+_claude__complete_approvals() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C -s \
+    '1:approvals command:((eval\:"test a classifier in .claude/classifiers on this repo past PRs"))' \
+    '*::approvals argument:->args'
+
+  [[ $state == args && $words[1] == eval ]] || return
+  _claude__complete_approvals_eval
+}
+
+_claude__complete_approvals_eval() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[display help for command]' \
+    '1:approvals eval command:->command' \
+    '*::approvals eval argument:->args'
+
+  case $state in
+    command)
+      _claude__approvals_eval_commands
+      return
+      ;;
+  esac
+
+  case $words[1] in
+    export)
+      _arguments -s \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '1:classifier:_claude__approvals_classifiers'
+      ;;
+    find)
+      _arguments -s \
+        '--branch=[look on this branch instead of origin default branch]:branch: _claude__message "branch"' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '*--resolve=[print the base and head to review for each PR number, commit, or FIRST..LAST]:ref: _claude__message "PR number, commit or FIRST..LAST"' \
+        '1:classifier:_claude__approvals_classifiers'
+      ;;
+    init)
+      _arguments -s \
+        '--add-cases=[check the cases in a YAML file, or on stdin with -, and add them to cases.yaml]:file:_files' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '1:classifier:_claude__approvals_classifiers'
+      ;;
+    run)
+      _arguments -s \
+        '--continue[if the last run stopped early, review only the cases it did not finish]' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '--max-cost=[this run cost limit in dollars]:dollars: _claude__message "dollars"' \
+        '--sample=[run on this many cases, 6 or more]:n: _claude__message "n"' \
+        '1:classifier:_claude__approvals_classifiers'
+      ;;
+    show)
+      _arguments -s \
+        '--compare[compare the last whole run with the one before, or two that you name]' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '--history[list the runs, and mark where settings, cases, or the classifier changed]' \
+        '--json[write to stdout as JSON]' \
+        '--run=[print this run instead (a name from --history)]:run:_claude__eval_run_names' \
+        '1:classifier:_claude__approvals_classifiers' \
+        '*:case or run name: _claude__message "case or run name"'
+      ;;
+    help)
+      _arguments -s \
+        '1:approvals eval command:_claude__approvals_eval_commands' \
+        '(-h --help)'{-h,--help}'[display help for command]'
+      ;;
+  esac
+}
+
+_claude__code_review_eval_commands() {
+  local -a commands
+  commands=(
+    'export:zip config.yaml and cases.yaml, without results, as <repo>-evals.zip in the eval folder'
+    'find:(hidden) list reverts and fixes in the git history, with the changes each points back to'
+    'help:display help for command'
+    'init:set up the eval folder\: config.yaml, an empty cases.yaml, and a .gitignore'
+    'label:save your answer on comments of one case that show --extras lists'
+    'run:review every case and score the comments (each review is a paid model run)'
+    'show:print the eval set size and the last whole run, or one case of it'
+  )
+  _describe 'code-review eval command' commands
+}
+
+_claude__complete_code_review() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+
+  _arguments -C -s \
+    '1:code-review command:((eval\:"test code review on this repo past bugs"))' \
+    '*::code-review argument:->args'
+
+  [[ $state == args && $words[1] == eval ]] || return
+  _claude__complete_code_review_eval
+}
+
+_claude__complete_code_review_eval() {
+  local curcontext="$curcontext" state line
+  typeset -A opt_args
+  local evaldir='--eval-dir=[the folder that holds the eval set (default .claude/code-review/eval)]:dir:_files -/'
+
+  _arguments -C -s \
+    '(-h --help)'{-h,--help}'[display help for command]' \
+    '1:code-review eval command:->command' \
+    '*::code-review eval argument:->args'
+
+  case $state in
+    command)
+      _claude__code_review_eval_commands
+      return
+      ;;
+  esac
+
+  case $words[1] in
+    export)
+      _arguments -s "$evaldir" \
+        '(-h --help)'{-h,--help}'[display help for command]'
+      ;;
+    find)
+      _arguments -s "$evaldir" \
+        '--branch=[look on this branch instead of origin default branch]:branch: _claude__message "branch"' \
+        '--controls-for=[print changes of about the same size and date as this one that no later revert or fix names]:ref: _claude__message "ref"' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '--limit=[print this many at most (for the list and --controls-for only)]:n: _claude__message "n"' \
+        '*--path=[print only changes to these folders or files, from the repository top]:path:_files' \
+        '*--resolve=[print the base and head to review for each PR number, commit, or FIRST..LAST]:ref: _claude__message "PR number, commit or FIRST..LAST"' \
+        '*--trace=[print the earlier changes that each of these fixes points back to]:ref: _claude__message "ref"'
+      ;;
+    init)
+      _arguments -s "$evaldir" \
+        '--add-cases=[check the cases in a YAML file, or on stdin with -, and add them to cases.yaml]:file:_files' \
+        '(-h --help)'{-h,--help}'[display help for command]'
+      ;;
+    label)
+      _arguments -s "$evaldir" \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '1:answer:(real not_worth_raising)' \
+        '*:comment id: _claude__message "comment id from show --extras"'
+      ;;
+    run)
+      _arguments -s "$evaldir" \
+        '--continue[if the last run stopped early, review only the cases it did not finish]' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '--max-cost=[this run cost limit in dollars]:dollars: _claude__message "dollars"' \
+        '--model=[the model for /code-review and the judge]:model:_claude__models' \
+        '--prs[above the totals, list how each PR did]' \
+        '--sample=[review this many cases, 6 or more, half of them healthy PRs]:n: _claude__message "n"'
+      ;;
+    show)
+      _arguments -s "$evaldir" \
+        '--compare[compare the last whole run with the one before, or two that you name]' \
+        '--extras[list the last whole run important comments on healthy PRs that have no label yet]' \
+        '(-h --help)'{-h,--help}'[display help for command]' \
+        '--history[list the runs, and mark where settings, cases, or REVIEW.md changed]' \
+        '--json[write to stdout as JSON]' \
+        '--limit=[with --extras, this many places at most (default 10)]:n: _claude__message "n"' \
+        '--model=[the model for /code-review and the judge]:model:_claude__models' \
+        '--prs[above the totals, list how each PR did]' \
+        '--run=[print this run instead (a name from --history)]:run:_claude__eval_run_names' \
+        '*:case or run name: _claude__message "case or run name"'
+      ;;
+    help)
+      _arguments -s \
+        '1:code-review eval command:_claude__code_review_eval_commands' \
+        '(-h --help)'{-h,--help}'[display help for command]'
+      ;;
+  esac
+}
+
 _claude__complete_top_help_leaf() {
   _arguments -s \
     '(-h --help)'{-h,--help}'[display help for command]'
@@ -1576,8 +1830,17 @@ function _claude() {
       ;;
     args)
       case $words[1] in
+        accept-program)
+          _claude__complete_accept_program
+          ;;
         agents)
           _claude__complete_agents
+          ;;
+        approvals)
+          _claude__complete_approvals
+          ;;
+        code-review)
+          _claude__complete_code_review
           ;;
         attach|logs|stop|kill)
           _claude__complete_bg_session
