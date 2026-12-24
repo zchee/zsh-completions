@@ -33,11 +33,30 @@
 #
 # -----------------------------------------------------------------------------
 #
-# agy 1.6.3 (Google Antigravity CLI)
+# agy 1.6.4 (Google Antigravity CLI)
 #
 # Source of truth: `agy --help` and `agy <cmd> --help`, plus the flags those
-# never print. Entries marked `(hidden)` are accepted by agy 1.6.3 but appear
+# never print. Entries marked `(hidden)` are accepted by agy 1.6.4 but appear
 # in no `--help` output.
+#
+# 1.6.4 over 1.6.3: two hidden root flags changed, and the changelog names
+# neither. `--enable_cli_builtin_browser` is gone: the name is no longer in
+# the binary and the parser answers "not defined". `--use_local_chrome` is
+# now a retired flag, accepted and ignored like `--cdp_port`. The binary
+# registers 129 flags (was 131); the other 129 match 1.6.3 in name and
+# usage text, and the subcommand table and every verb dispatcher reach
+# the same handlers. Every flag a 1.6.4 `--help` prints is in this file;
+# no 1.6.3 help text was kept to diff against. Root `--helpfull`,
+# `--helpshort` and `--helpxml` are added here as hidden, but they are not
+# new: the flag parser itself handles them, so no earlier pass found them
+# among the registered flags. `--helpfull` and `--helpxml` list 53 root
+# flags; they leave out the eight that external builds strip
+# (`--gemini_dir`, `--app_data_dir`, ...) and `--disable-memory`,
+# `--enable_product_api` and `--remote-control-name`. `--helpshort` prints
+# the same list as `--help`. They are offered at the root only: `update`
+# takes them too but prints only an empty usage, and the other subcommands
+# were not probed for them, because `--helpfull` on a subcommand that acts
+# (such as `logout`) has not been shown to be safe.
 #
 # 1.6.3 over 1.6.1 (compared with the 1.6.1 binary; whether a change came
 # in 1.6.2 or 1.6.3 is not known, and neither changelog names them):
@@ -142,7 +161,9 @@
 #     start|status|stop|pair|unpair` and `plugin validate` accept them.
 #   - `agy plugin`, `agy mcp`, `agy conversations`, `agy remote-control` and
 #     `agy server` accept them as aliases for their usage text.
-#   - `agy update` defines no flags at all and rejects `-h` outright.
+#   - `agy update` defines no flags at all and rejects `-h` outright. Its
+#     parser does take `--help`, `--helpfull`, `--helpshort` and
+#     `--helpxml`, but they print only an empty usage, so they are left out.
 #   - `agy help` reads its first word as a subcommand name, so `-h` comes back
 #     as `unknown subcommand: -h`.
 #   - the other `plugin` verbs parse no flags except `list --json` and
@@ -534,13 +555,16 @@ _agy__top_option_specs() {
 
     # --- hidden: session features -------------------------------------------
     '--disable-memory[(hidden) disable agent memory for this session]'
-    '--enable_cli_builtin_browser[(hidden) run the built-in browser subagent on a headless Chrome (Linux only)]'
+
+    # --- hidden: help variants built into the flag parser ------------------
+    '(- *)--helpfull[(hidden) list every flag, including the hidden logging and runtime ones]'
+    '(- *)--helpshort[(hidden) show the same flag list as --help]'
+    '(- *)--helpxml[(hidden) list every flag as XML, with the file that defines it]'
 
     # --- hidden: stripped from --help in external builds -------------------
     '--app_data_dir=[(hidden) path where application data is stored, relative to the Gemini dir]:directory:_files -/'
     '--gemini_dir=[(hidden) path where Gemini files are stored]:directory:_files -/'
     '--bg-updater[(hidden) run as background update worker]'
-    '--use_local_chrome[(hidden) use a local Chrome instance]'
     '--release_base_url=[(hidden) base URL of the release server for the auto-updater]:url: _agy__message "release server base url"'
     '--csrf_token=[(hidden) CSRF token for the language server]:token: _agy__message "csrf token"'
     '--host_bridge_url=[(hidden) loopback base URL of a host that serves HostBridgeService]:url: _agy__message "loopback url such as http://127.0.0.1:PORT"'
@@ -576,6 +600,7 @@ _agy__top_option_specs() {
     '--cdp_port=[(hidden) retired flag, accepted and ignored]:port: _agy__message "ignored"'
     '--local_chrome_headless[(hidden) retired flag, accepted and ignored]'
     '--local_chrome_user_data_dir=[(hidden) retired flag, accepted and ignored]:directory:_files -/'
+    '--use_local_chrome[(hidden) retired flag, accepted and ignored]'
   )
 }
 
