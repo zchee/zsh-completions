@@ -1,0 +1,697 @@
+#compdef coop
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+#
+# https://github.com/trailofbits/coop
+#
+# coop 0.10.0 (tag v0.10.0, 05b4fa5)
+#
+# Derived from the clap derive tree in src/lib.rs at that tag and confirmed
+# against the installed binary. `coop completions zsh` only emits a shim over
+# clap_complete's CompleteEnv engine (COMPLETE=zsh), so this file writes the
+# tree out statically and calls that engine only for live values: instance
+# names (all, running or stopped, as each argument asks), image names and
+# profile names. The engine is local and takes 6-170 ms per call; the running
+# and stopped filters cost the most because they ask Lima for VM state.
+#
+# Every flag below passed the oracle
+# `coop <path> --flag=ZZINVALID --zz-definitely-not-a-flag`, which fails in
+# argument parsing before anything runs. A sweep of all 114 option names seen
+# anywhere (every short letter included) across all 53 command paths accepted
+# exactly the set completed here; the sentinel alone was rejected on every
+# path. `--config` and `-v/--verbose` are root-only, not global.
+#
+# Items marked "(hidden)" are accepted but absent from `--help`:
+#   ssh            root; alias of `shell`
+#   ca             root; alias of `claude-agents`
+#   ls             root; alias of `list`
+#   vscode         root; alias of `editor`
+#   --no-claude    up, start, restore; deprecated alias of `--no-agents`
+#                  (coop prints a deprecation warning; `network` rejects it)
+#
+# Accepted by the binary but deliberately not completed:
+#   __vsock-proxy --socket --port   OpenSSH ProxyCommand that coop writes
+#                  into its own ssh config for Firecracker vsock; not typed by
+#                  hand.
+# Declared in the source but absent from this macOS build (cfg linux):
+#   __probe-firecracker-socket, __disk-op, __patch-guest-network,
+#   __patch-guest-vsock-listener: privileged helpers coop re-executes itself.
+#
+# Parser shapes encoded below:
+#   * claude, codex, grok, claude-agents: `[--ask] [NAME] [ARGS...]`. The first
+#     word that is not an option is NAME, even right after `--`; every word
+#     after NAME goes to the agent, so it is completed by that agent's own
+#     completion (`claude`, `codex`, `grok`, `claude agents`).
+#   * shell, exec: `[NAME] -- COMMAND...`; the command is accepted only after
+#     `--` (`coop shell vm ls` is an error).
+#   * model: `[NAME] [local|remote|help]`; the first slot takes either.
+#
+# `update --version` completes release tags from `git ls-remote` on the
+# repository above, cached for a day under
+# ${XDG_CACHE_HOME:-~/.cache}/zsh-completions/coop-releases. Change the TTL in
+# seconds with:
+#   zstyle ':completion:*:coop-update:*' cache-ttl 3600
+#
+# -----------------------------------------------------------------------------
+
+# Ask the binary's CompleteEnv engine for the values of the empty slot after
+# "coop $@". Option candidates (and their descriptions) are dropped, since the
+# engine lists them beside values.
+(( $+functions[_coop__engine] )) ||
+_coop__engine() {
+  local tag=$1; shift
+  local -a cargs out
+  # Not "argv": zsh ties that name to the positional parameters. (qq) keeps
+  # the empty last word as '' through _call_program's eval, where (q) drops it.
+  cargs=(coop "$@" '')
+  local -x COMPLETE=zsh _CLAP_IFS=$'\n' _CLAP_COMPLETE_INDEX=$(( $#cargs - 1 ))
+  out=(${(f)"$(_call_program $tag ${(qq)coop_cmd:-coop} -- ${(qq)cargs} 2>/dev/null)"})
+  reply=(${out:#-*})
+}
+
+# Instance names. Arguments are the command path, so the engine applies the
+# same running/stopped/all filter that coop itself applies there.
+(( $+functions[_coop__instances] )) ||
+_coop__instances() {
+  local -a reply
+  _coop__engine instances "$@"
+  [[ $1 == model ]] && reply=(${reply:#(local|remote|help)(|:*)})
+  if (( $#reply )); then
+    _describe -t instances 'instance' reply
+  else
+    _message 'instance name'
+  fi
+}
+
+(( $+functions[_coop__images] )) ||
+_coop__images() {
+  local -a reply
+  _coop__engine images "$@"
+  if (( $#reply )); then
+    _describe -t images 'image' reply
+  else
+    _message 'image name'
+  fi
+}
+
+# Comma-separated profile list (builtin profiles plus [profiles.*] from the
+# config).
+(( $+functions[_coop__profiles] )) ||
+_coop__profiles() {
+  local -a reply
+  _coop__engine profiles "$@"
+  compset -P '*,'
+  _describe -t profiles 'profile' reply -q -S ,
+}
+
+(( $+functions[_coop__releases] )) ||
+_coop__releases() {
+  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/zsh-completions/coop-releases
+  local ttl
+  zstyle -s ":completion:${curcontext}:" cache-ttl ttl || ttl=86400
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  zmodload -F zsh/datetime p:EPOCHSECONDS 2>/dev/null
+  local -a mtime tags
+  if [[ -r $cache ]] && zstat -A mtime +mtime -- $cache 2>/dev/null \
+      && (( EPOCHSECONDS - mtime[1] < ttl )); then
+    tags=(${(f)"$(<$cache)"})
+  else
+    tags=(${${(M)${(f)"$(_call_program releases git ls-remote --tags --refs https://github.com/trailofbits/coop.git 2>/dev/null)"}:#*refs/tags/*}##*refs/tags/})
+    if (( $#tags )); then
+      mkdir -p -- ${cache:h} 2>/dev/null && print -rl -- $tags >| $cache
+    fi
+  fi
+  if (( $#tags )); then
+    tags=(${(On)tags})
+    _wanted -V releases expl 'release' compadd -a tags
+  else
+    _message 'version (e.g. v0.3.2 or 0.3.2)'
+  fi
+}
+
+# --extra-mount HOST_PATH[:GUEST_PATH]
+(( $+functions[_coop__mount] )) ||
+_coop__mount() {
+  if compset -P '*:'; then
+    _message 'guest path'
+  else
+    _files -/
+  fi
+}
+
+# --env KEY=VALUE
+(( $+functions[_coop__guest_env] )) ||
+_coop__guest_env() {
+  if compset -P '*='; then
+    _message 'value'
+  else
+    _parameters -g '*export*' -q -S =
+  fi
+}
+
+(( $+functions[_coop__editors] )) ||
+_coop__editors() {
+  local -a editors
+  editors=(
+    'code:VS Code, via the Remote-SSH extension'
+    'zed:Zed, via ssh\:// remoting'
+  )
+  _describe -t editors 'editor' editors
+}
+
+(( $+functions[_coop__network_modes] )) ||
+_coop__network_modes() {
+  local -a modes
+  modes=(
+    'open:configure the existing TAP-backed virtio network interface'
+    'isolated:configure no network interface; only SSH-over-vsock tunnels cross the guest boundary'
+  )
+  _describe -t modes 'network mode' modes
+}
+
+(( $+functions[_coop__shells] )) ||
+_coop__shells() {
+  local -a shells
+  shells=(bash elvish fish powershell zsh)
+  _wanted shells expl 'shell' compadd -a shells
+}
+
+# Commands of a group, for `<group> <TAB>` and `[<group>] help <TAB>`.
+(( $+functions[_coop__subcommands] )) ||
+_coop__subcommands() {
+  local -a cmds
+  case $1 in
+    root)
+      cmds=(
+        'up:ensure an environment for a project directory exists and is running'
+        'quickstart:one-shot\: ensure default image, start an instance for cwd, launch Claude'
+        'setup:check prerequisites, install Firecracker, fetch kernel and build template rootfs'
+        'start:restart a stopped VM'
+        'shell:open an interactive shell in the VM (or run a command non-interactively)'
+        'claude:launch Claude Code inside the VM (skips permissions by default)'
+        'claude-agents:open the Claude Code agent view inside the VM (claude agents)'
+        'codex:launch Codex inside the VM (bypasses the sandbox and approvals by default)'
+        'grok:launch Grok Build inside the VM (always-approve by default)'
+        'stop:gracefully stop the VM'
+        'destroy:stop and clean up instance resources (keeps template)'
+        'list:list instances by name, state, and network mode'
+        'status:show VM status'
+        'network:show or change a Firecracker VM'"'"'s persisted network mode'
+        'agent:manage the coding agents installed inside a VM'
+        'model:show or switch a VM'"'"'s model backend (cloud vs. local)'
+        'logs:stream VM serial console logs'
+        'push:push local workspace into the running VM'
+        'pull:pull the untrusted guest workspace to a local directory'
+        'exec:run a command in the VM and return its output (non-interactive)'
+        'editor:open a host editor over SSH, or a browser editor with --web'
+        'ssh-config:install a coop-<name> SSH alias for ad-hoc ssh/scp/rsync'
+        'images:list or manage golden images'
+        'resize:resize a stopped instance'"'"'s disk, memory, or vCPU count'
+        'commit:save a stopped instance'"'"'s filesystem as a reusable image'
+        'restore:replace an instance'"'"'s filesystem with an image'"'"'s, in place'
+        'profiles:list or inspect available profiles'
+        'github:manage GitHub PAT entries and VM assignments'
+        'proxy:manage the credential-injecting proxy'
+        'validate:validate configuration and check prerequisites'
+        'init:generate a starter config file at ~/.coop/config.toml'
+        'update:replace the running coop binary with the latest GitHub release'
+        'uninstall:remove the coop binary and (optionally) its data directories'
+        'completions:print a shell completion script'
+        'help:print help for a command'
+        'ssh:(hidden alias for shell) open an interactive shell in the VM'
+        'ca:(hidden alias for claude-agents) open the Claude Code agent view'
+        'ls:(hidden alias for list) list instances'
+        'vscode:(hidden alias for editor) open a host editor over SSH'
+      )
+      ;;
+    agent)
+      cmds=(
+        'update:update coding agent(s) to the latest version inside the VM'
+        'help:print help for an agent command'
+      )
+      ;;
+    model)
+      cmds=(
+        'local:route this VM'"'"'s agents at a host-side local model server'
+        'remote:restore cloud defaults (Anthropic / OpenAI)'
+        'help:print help for a model command'
+      )
+      ;;
+    profiles)
+      cmds=(
+        'list:list all available profiles (builtin and custom)'
+        'show:show the full definition of a profile'
+        'help:print help for a profiles command'
+      )
+      ;;
+    github)
+      cmds=(
+        'assign-pat:select an existing stored PAT entry for subsequent VM sessions'
+        'unassign-pat:remove only the VM association; keep the shared stored credential'
+        'setup-pat:run the fine-grained PAT wizard for a repo'
+        'rotate-pat:re-run the wizard against an existing entry'
+        'status:print configured PAT entries and their validation state'
+        'forget-pat:remove a configured PAT entry and its stored secret'
+        'help:print help for a github command'
+      )
+      ;;
+    proxy)
+      cmds=(
+        'setup:store a provider credential and wire it into [proxy.<provider>] or a per-VM override'
+        'status:show what each VM'"'"'s agents resolve to, with credentials redacted'
+        'help:print help for a proxy command'
+      )
+      ;;
+  esac
+  _describe -t commands "${1/root/coop} command" cmds
+}
+
+# `help [COMMAND]...` at the root or inside a group; words[1] is `help`.
+(( $+functions[_coop__help] )) ||
+_coop__help() {
+  local group=$1
+  if (( CURRENT == 2 )); then
+    _coop__subcommands $group
+  elif [[ $group == root ]] && (( CURRENT == 3 )) \
+      && [[ $words[2] == (agent|model|profiles|github|proxy) ]]; then
+    _coop__subcommands $words[2]
+  else
+    _message 'no more arguments'
+  fi
+}
+
+# claude, codex, grok, claude-agents: words[1] is the subcommand.
+#   $1  canonical subcommand, $2  agent command line the extra args go to,
+#   $3  description of --ask (empty when the command has none)
+(( $+functions[_coop__agent_launch] )) ||
+_coop__agent_launch() {
+  local canon=$1 ask=$3 i name=0 dashdash=0
+  local -a agent opts
+  agent=(${=2})
+  for (( i = 2; i < CURRENT; i++ )); do
+    if (( dashdash )); then name=$i; break; fi
+    if [[ $words[i] == -- ]]; then dashdash=1; continue; fi
+    if [[ $words[i] != -* ]]; then name=$i; break; fi
+  done
+  if (( name )); then
+    words=($agent "${(@)words[name+1,-1]}")
+    (( CURRENT += $#agent - name ))
+    _normal
+    return
+  fi
+  if (( dashdash )); then
+    _coop__instances $canon
+    return
+  fi
+  opts=($help_opt)
+  [[ -n $ask ]] && opts+=("--ask[$ask]")
+  _arguments -s : $opts "1:instance: _coop__instances $canon"
+}
+
+# shell, exec: words[1] is the subcommand; the command follows `--`.
+(( $+functions[_coop__remote_command] )) ||
+_coop__remote_command() {
+  local canon=$1 i
+  for (( i = 2; i < CURRENT; i++ )); do
+    if [[ $words[i] == -- ]]; then
+      words=("${(@)words[i+1,-1]}")
+      (( CURRENT -= i ))
+      _normal
+      return
+    fi
+  done
+  _arguments -s : $help_opt \
+    "1:instance:{_coop__instances $canon; _wanted separators expl 'separator before the command' compadd -- --}" \
+    "2:separator:(--)"
+}
+
+(( $+functions[_coop__model] )) ||
+_coop__model() {
+  local curcontext=$curcontext state state_descr line ret=1
+  typeset -A opt_args
+  _arguments -C -s : $help_opt '1: :->first' '*:: :->rest' && ret=0
+  case $state in
+    first)
+      _coop__subcommands model && ret=0
+      _coop__instances model && ret=0
+      ;;
+    rest)
+      if [[ $words[1] != (local|remote|help) ]]; then
+        if (( CURRENT == 2 )); then
+          _coop__subcommands model && ret=0
+          return ret
+        fi
+        shift words
+        (( CURRENT-- ))
+      fi
+      case $words[1] in
+        help) _coop__help model && ret=0 ;;
+        local|remote) _arguments -s : $help_opt && ret=0 ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+(( $+functions[_coop__group] )) ||
+_coop__group() {
+  local group=$1
+  local curcontext=$curcontext state state_descr line ret=1
+  typeset -A opt_args
+  _arguments -C -s : $help_opt '1: :->command' '*:: :->args' && ret=0
+  case $state in
+    command)
+      _coop__subcommands $group && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:coop-$group-$words[1]:
+      if [[ $words[1] == help ]]; then
+        _coop__help $group && ret=0
+        return ret
+      fi
+      case $group:$words[1] in
+        agent:update)
+          _arguments -s : $help_opt \
+            '--claude[update Claude Code (default: update every agent)]' \
+            '--codex[update Codex (default: update every agent)]' \
+            '--grok[update Grok Build (default: update every agent)]' \
+            '--check[only report installed vs. latest versions; change nothing]' \
+            '(-y --yes)'{-y,--yes}'[skip the confirmation prompt]' \
+            '1:instance: _coop__instances agent update' && ret=0
+          ;;
+        profiles:list)
+          _arguments -s : $help_opt \
+            '--json[emit machine-readable JSON instead of the text listing]' && ret=0
+          ;;
+        profiles:show)
+          _arguments -s : $help_opt \
+            '1:profile: _coop__profiles profiles show' && ret=0
+          ;;
+        github:assign-pat)
+          _arguments -s : $help_opt \
+            '--vm=[instance to assign the entry to]:instance: _coop__instances github assign-pat --vm' \
+            '--repo=[stored entry key, not the workspace or the token'"'"'s permission scope]:repository (OWNER/REPO):' && ret=0
+          ;;
+        github:unassign-pat)
+          _arguments -s : $help_opt \
+            '--vm=[instance to remove the association from]:instance: _coop__instances github unassign-pat --vm' && ret=0
+          ;;
+        github:setup-pat)
+          _arguments -s : $help_opt \
+            '--repo=[repo slug to scope to (auto-detected if omitted)]:repository (OWNER/REPO):' && ret=0
+          ;;
+        github:rotate-pat)
+          _arguments -s : $help_opt \
+            '--repo=[repo slug to rotate]:repository (OWNER/REPO):' && ret=0
+          ;;
+        github:status)
+          _arguments -s : $help_opt \
+            '--vm=[also show this VM'"'"'s assigned entry and effective selection source]:instance: _coop__instances github status --vm' \
+            '--probe[resolve each entry'"'"'s cmd: invocation to confirm the secret store still serves it]' \
+            '--json[emit machine-readable JSON instead of the text report]' && ret=0
+          ;;
+        github:forget-pat)
+          _arguments -s : $help_opt \
+            '--repo=[repo slug whose entry should be removed]:repository (OWNER/REPO):' && ret=0
+          ;;
+        proxy:setup)
+          _arguments -s : $help_opt \
+            '(--anthropic)--openai[configure the OpenAI (Codex) upstream instead of Anthropic]' \
+            '(--openai --codex-access-token)--anthropic[configure the Anthropic (Claude) upstream (the default)]' \
+            '--vm=[store the credential as a per-VM override for this instance]:instance: _coop__instances proxy setup --vm' \
+            '(--codex-access-token)--api-key[Anthropic only: store an API key (x-api-key) instead of a setup-token]' \
+            '(--api-key --anthropic)--codex-access-token[OpenAI only: use a Codex-scoped workspace access token]' && ret=0
+          ;;
+        proxy:status)
+          _arguments -s : $help_opt \
+            '--vm=[show the effective resolution for a single VM]:instance: _coop__instances proxy status --vm' && ret=0
+          ;;
+        *)
+          _message 'no more arguments'
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+function _coop() {
+  local curcontext=$curcontext state state_descr line ret=1
+  typeset -A opt_args
+  local coop_cmd=${words[1]}
+
+  local -a help_opt
+  help_opt=('(- *)'{-h,--help}'[print help]')
+
+  local -a no_agents_opts
+  no_agents_opts=(
+    '(--no-claude)--no-agents[skip injecting Claude Code, Codex, and Grok Build credentials/config into the VM]'
+    '(--no-agents)--no-claude[(hidden) deprecated alias for --no-agents]'
+  )
+
+  local -a boot_opts
+  boot_opts=(
+    $no_agents_opts
+    '--no-github[use github = "off" for this invocation and skip the GitHub PAT prompt]'
+    '--no-prompt[suppress the interactive prompt to set up a scoped GitHub PAT]'
+    '*--forward-port=[forward a guest port to the host (repeatable)]:port (GUEST or GUEST\:HOST):'
+    '--post-start=[shell command to run inside the guest after boot]:command:_cmdstring'
+    '*--env=[literal env var to set in the guest (repeatable)]:KEY=VALUE:_coop__guest_env'
+  )
+
+  _arguments -C -s -A '-*' : \
+    '(-h --help -V --version)--config=[path to coop config file]:config file:_files -g "*.toml(-.)"' \
+    '(-h --help -V --version)*'{-v,--verbose}'[increase verbosity]' \
+    '(- *)'{-h,--help}'[print help]' \
+    '(- *)'{-V,--version}'[print version]' \
+    '1: :->command' \
+    '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _coop__subcommands root && ret=0
+      ;;
+    args)
+      local cmd=$words[1]
+      case $cmd in
+        ssh) cmd=shell ;;
+        ca) cmd=claude-agents ;;
+        ls) cmd=list ;;
+        vscode) cmd=editor ;;
+      esac
+      curcontext=${curcontext%:*:*}:coop-$cmd:
+      case $cmd in
+        up)
+          _arguments -s : $help_opt $boot_opts \
+            '--name=[instance name to use when creating the project environment]:instance name:' \
+            '--new-instance[create a separate named instance even when DIR already has one]' \
+            '(--mount --git-repo)--copy[copy/sync DIR into the guest as /workspace (default)]' \
+            '(--copy --git-repo)--mount[mount DIR at /workspace instead of using --copy]' \
+            '*--extra-mount=[additional host directory to mount into the guest (repeatable)]:mount (HOST_PATH or HOST_PATH\:GUEST_PATH):_coop__mount' \
+            '(1 --copy --mount)--git-repo=[clone a git repository into /workspace]:repository URL:_urls' \
+            '--vcpus=[number of vCPUs for a new instance]:vCPU count:' \
+            '--mem=[memory in MiB for a new instance]:memory (MiB, bare or with MiB suffix):' \
+            '--disk=[instance disk in GiB (new instances only)]:disk (GiB\: bare, G/g, or GiB):' \
+            '--image=[named image to use when creating a new instance]:image: _coop__images up --image' \
+            '*--profile=[build or reuse a profile-derived image (comma-separated)]:profile: _coop__profiles up --profile' \
+            '--exclude-git[skip .git/ when copying/syncing local directories]' \
+            '1:project directory:_files -/' && ret=0
+          ;;
+        quickstart)
+          _arguments -s : $help_opt \
+            '--no-workspace[skip mounting the current directory as the workspace]' && ret=0
+          ;;
+        setup)
+          _arguments -s : $help_opt \
+            '(-y --yes)'{-y,--yes}'[skip confirmation prompts (accept all)]' \
+            '--vcpus=[number of vCPUs (overrides config)]:vCPU count:' \
+            '--mem=[memory in MiB (overrides config)]:memory (MiB, bare or with MiB suffix):' \
+            '--rebuild[force rebuild of template rootfs]' \
+            '*--profile=[install profiles (comma-separated)]:profile: _coop__profiles setup --profile' \
+            '*--extra-packages=[extra apt packages to install (comma-separated; Linux/Firecracker only)]:apt packages:' \
+            '--post-install=[post-install script to run in the chroot (Linux/Firecracker only)]:script:_files' \
+            '--template-size=[template rootfs size in GiB (default: 8)]:size (GiB\: bare, G/g, or GiB):' \
+            '--image=[named image to build (default: default)]:image: _coop__images setup --image' \
+            '--guest-user=[guest username to create in the image (default: ubuntu)]:guest user name:' \
+            '--builder-timeout=[how long to wait for image build commands]:duration (seconds, or 90s, 30m, 2h):' && ret=0
+          ;;
+        start)
+          _arguments -s : $help_opt $boot_opts \
+            '--workspace=[project directory used to select an associated stopped instance]:project directory:_files -/' \
+            '1:stopped instance: _coop__instances start' && ret=0
+          ;;
+        shell|exec)
+          _coop__remote_command $cmd && ret=0
+          ;;
+        claude)
+          _coop__agent_launch claude claude 'prompt for permissions instead of skipping them' && ret=0
+          ;;
+        claude-agents)
+          _coop__agent_launch claude-agents 'claude agents' '' && ret=0
+          ;;
+        codex)
+          _coop__agent_launch codex codex 'keep Codex'"'"'s sandbox and approval prompts instead of bypassing them' && ret=0
+          ;;
+        grok)
+          _coop__agent_launch grok grok 'prompt for permissions instead of skipping them' && ret=0
+          ;;
+        stop)
+          _arguments -s : $help_opt \
+            '1:instance: _coop__instances stop' && ret=0
+          ;;
+        destroy)
+          _arguments -s : $help_opt \
+            '--all[also remove template, kernel, and Firecracker binary]' \
+            '1:instance: _coop__instances destroy' && ret=0
+          ;;
+        list)
+          _arguments -s : $help_opt \
+            '--json[emit machine-readable JSON instead of the text table]' && ret=0
+          ;;
+        status)
+          _arguments -s : $help_opt \
+            '--json[emit machine-readable JSON instead of the text output]' \
+            '1:instance: _coop__instances status' && ret=0
+          ;;
+        network)
+          _arguments -s : $help_opt \
+            '--restart[stop a running VM, apply the mode, and start it again]' \
+            '--no-agents[restart without agent bootstrap (allows a control-only isolated VM)]' \
+            '1:instance: _coop__instances network' \
+            '2:network mode:_coop__network_modes' && ret=0
+          ;;
+        agent|profiles|github|proxy)
+          _coop__group $cmd && ret=0
+          ;;
+        model)
+          _coop__model && ret=0
+          ;;
+        logs)
+          _arguments -s : $help_opt \
+            '(-f --follow)'{-f,--follow}'[follow log output]' \
+            '1:instance: _coop__instances logs' && ret=0
+          ;;
+        push)
+          _arguments -s : $help_opt \
+            '--dir=[local directory to push (defaults to the workspace host_path)]:directory:_files -/' \
+            '--force[overwrite guest changes without confirmation]' \
+            '--exclude-git[skip the .git directory in this transfer]' \
+            '1:instance: _coop__instances push' && ret=0
+          ;;
+        pull)
+          _arguments -s : $help_opt \
+            '--dir=[local directory to pull into (defaults to the workspace host_path)]:directory:_files -/' \
+            '--force[allow pull into a non-empty destination, overwriting matching files]' \
+            '1:instance: _coop__instances pull' && ret=0
+          ;;
+        editor)
+          _arguments -s : $help_opt \
+            '--project=[remote path to open in the editor (default: /workspace)]:remote path:' \
+            '(--web)--editor=[editor to launch (default: VS Code, then Zed)]:editor:_coop__editors' \
+            '(--web)--clean[remove the SSH config entry for this instance and exit]' \
+            '(--editor --clean)--web[run code-server inside the VM and print a browser URL]' \
+            '--port=[browser editor'"'"'s host loopback port (requires --web)]:port:' \
+            '1:instance: _coop__instances editor' && ret=0
+          ;;
+        ssh-config)
+          _arguments -s : $help_opt \
+            '--clean[remove the SSH config entry for this instance and exit]' \
+            '1:instance: _coop__instances ssh-config' && ret=0
+          ;;
+        images)
+          _arguments -s : $help_opt \
+            '--delete=[delete a named image]:image: _coop__images images --delete' \
+            '--json[emit machine-readable JSON instead of the text table]' && ret=0
+          ;;
+        resize)
+          _arguments -s : $help_opt \
+            '--size=[new disk in GiB, absolute or +relative]:size (150, 150G, 150GiB, +20, +20G, +20GiB):' \
+            '--mem=[new memory in MiB (minimum 128)]:memory (MiB, bare or with MiB suffix):' \
+            '--vcpus=[new vCPU count]:vCPU count:' \
+            '--start[start the instance after applying the change]' \
+            '1:instance: _coop__instances resize' && ret=0
+          ;;
+        commit)
+          _arguments -s : $help_opt \
+            '--image=[name of the image to create]:new image name:' \
+            '--force[overwrite an existing image with the same name]' \
+            '1:instance: _coop__instances commit' && ret=0
+          ;;
+        restore)
+          _arguments -s : $help_opt $no_agents_opts \
+            '--image=[image to restore from (--reprovision defaults to the recorded one)]:image: _coop__images restore --image' \
+            '--reprovision[provision the new disk as a first boot and leave the instance running]' \
+            '(-y --yes)'{-y,--yes}'[skip the --reprovision confirmation prompt (required off a TTY)]' \
+            '--no-prompt[suppress the interactive prompt to set up a scoped GitHub PAT]' \
+            '1:instance: _coop__instances restore' && ret=0
+          ;;
+        validate)
+          _arguments -s : $help_opt \
+            '--probe[probe live state for each \[github.pat\] entry (talks to api.github.com)]' && ret=0
+          ;;
+        init)
+          _arguments -s : $help_opt && ret=0
+          ;;
+        update)
+          _arguments -s : $help_opt \
+            '--check[only check for an available update; do not download or install]' \
+            '--force[reinstall even if the current binary is already up to date]' \
+            '--version=[install a specific version]:version:_coop__releases' \
+            '(-y --yes)'{-y,--yes}'[skip the interactive confirmation prompt]' && ret=0
+          ;;
+        uninstall)
+          _arguments -s : $help_opt \
+            '(-y --yes)'{-y,--yes}'[skip interactive confirmation prompts (removes data unless --keep-data)]' \
+            '(--purge)--keep-data[remove only the binary, keep ~/.coop and update-check state]' \
+            '(--keep-data)--purge[also remove data without prompting]' && ret=0
+          ;;
+        completions)
+          _arguments -s : $help_opt \
+            '1:shell:_coop__shells' && ret=0
+          ;;
+        help)
+          _coop__help root && ret=0
+          ;;
+        *)
+          _default && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+_coop "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
