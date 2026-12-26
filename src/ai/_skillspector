@@ -1,0 +1,231 @@
+#compdef skillspector
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+#
+# https://github.com/NVIDIA/SkillSpector
+#
+# skillspector 2.14.0 (main at c41a67a, 251 commits after tag v2.14.0)
+#
+# Derived by walking the live Typer/Click command tree of the installed package
+# (skillspector.cli_entry:app loads its commands lazily, so list_commands has
+# to run before the tree is complete) and confirmed against the installed
+# binary. The CLI is built with add_completion=False: it has no
+# --install-completion or --show-completion and generates no script of its own.
+#
+# Every option below passed the oracle `skillspector <path> --flag 1
+# --zz-sentinel`, which fails in argument parsing before a scan starts. All 41
+# names (every option seen anywhere, plus -h, the two Typer completion flags
+# and a bogus one) were tried on all 5 paths, and each path accepted exactly
+# the set completed here. There is no -h.
+#
+# Items marked "(hidden)" are accepted but absent from `--help`. Both exist for
+# the project's Pi extension, but are ordinary registered names, so they are
+# completed:
+#   publish-report          root command; copies a staged report into a
+#                           directory identified by its device and inode
+#   --pi-path-interpreter   root; prints the CLI's Python as JSON on Windows,
+#                           exits 1 without output on any other system
+#
+# Parser shapes encoded below:
+#   * Root options are read only before the command, and -v (version, root) is
+#     not -V (verbose, scan and baseline).
+#   * scan --report takes FORMAT=PATH and is repeatable; PATH may not be "-".
+#   * scan INPUT_PATH is a skill directory, .zip, .md or other file, or an
+#     https/git URL on an allowed host. With --mcp-registry it is a registry
+#     JSON file, one of the two official registry URLs or a server name.
+#   * mcp --host accepts only a loopback address.
+#
+# Nothing here runs skillspector or uses the network while completing.
+#
+# -----------------------------------------------------------------------------
+
+(( $+functions[_skillspector__commands] )) ||
+_skillspector__commands() {
+  local -a cmds
+  cmds=(
+    'scan:scan a skill for security vulnerabilities'
+    'mcp:run SkillSpector as an MCP server'
+    'baseline:generate a baseline file that suppresses every finding in the current scan'
+    'publish-report:(hidden) publish a staged report for the Pi extension'
+  )
+  _describe -t commands 'skillspector command' cmds
+}
+
+(( $+functions[_skillspector__formats] )) ||
+_skillspector__formats() {
+  local expl
+  local -a formats
+  formats=(terminal json markdown sarif)
+  _wanted formats expl 'report format' compadd "$@" -a formats
+}
+
+# --report FORMAT=PATH
+(( $+functions[_skillspector__report] )) ||
+_skillspector__report() {
+  local expl
+  if compset -P '*='; then
+    _wanted files expl 'report file' _files
+  else
+    _skillspector__formats -S =
+  fi
+}
+
+# --output of baseline, where "-" writes JSON to stdout
+(( $+functions[_skillspector__baseline_output] )) ||
+_skillspector__baseline_output() {
+  local -a stdout
+  stdout=('-:write JSON to stdout')
+  _alternative \
+    'stdout:standard output:{_describe -t stdout "standard output" stdout}' \
+    'files:baseline file (.yaml, or .json for JSON):_files'
+}
+
+# --exclude GLOB is relative to the scanned directory, so complete paths there
+# when INPUT_PATH is already on the line.
+(( $+functions[_skillspector__exclude] )) ||
+_skillspector__exclude() {
+  local expl dir=${${(Q)line[1]}/#\~\//$HOME/}
+  if [[ -n $dir && -d $dir ]]; then
+    # -W reads a relative path as a parameter name, so make it absolute.
+    _wanted files expl 'path to exclude, or a glob' _files -W ${dir:a}
+  else
+    _message 'relative POSIX path glob, such as tests/*'
+  fi
+}
+
+# INPUT_PATH of scan
+(( $+functions[_skillspector__scan_input] )) ||
+_skillspector__scan_input() {
+  local expl
+  if (( ! $+opt_args[--mcp-registry] )); then
+    _wanted files expl 'skill directory, .zip, .md or URL' _files
+    return
+  fi
+  local -a urls
+  urls=(
+    https://registry.modelcontextprotocol.io/v0.1/servers
+    https://registry.modelcontextprotocol.io/v0/servers
+  )
+  _alternative \
+    'files:registry JSON file or server name:_files -g "*.json(-.)"' \
+    'urls:official registry URL:compadd -a urls'
+}
+
+(( $+functions[_skillspector__hosts] )) ||
+_skillspector__hosts() {
+  local expl
+  local -a hosts
+  hosts=(127.0.0.1 ::1 localhost)
+  _wanted hosts expl 'loopback address' compadd -a hosts
+}
+
+function _skillspector() {
+  local curcontext=$curcontext state state_descr line ret=1
+  typeset -A opt_args
+  local -a help_opt scan_common
+
+  help_opt=('(- : *)--help[show this message and exit]')
+  # shared by scan and baseline
+  scan_common=(
+    '--yara-rules-dir=[load additional YARA rule files (.yar/.yara) from this directory alongside the built-in rules]:YARA rules directory:_files -/'
+    '(-V --verbose)'{-V,--verbose}'[show detailed progress]'
+  )
+
+  _arguments -C -s -S : $help_opt \
+    '(- : *)'{-v,--version}'[show version and exit]' \
+    '(- : *)--pi-path-interpreter[(hidden) print the Python interpreter of this CLI for the Pi extension (Windows only)]' \
+    '(-)1: :->command' \
+    '(-)*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _skillspector__commands && ret=0
+      ;;
+    args)
+      curcontext=${curcontext%:*:*}:skillspector-$words[1]:
+      case $words[1] in
+        scan)
+          _arguments -s -S : $help_opt $scan_common \
+            '(-f --format)'{-f+,--format=}'[output format (default: terminal)]: : _skillspector__formats' \
+            '(-o --output)'{-o+,--output=}'[write the report to this file instead of stdout]:output file:_files' \
+            '*--report=[write an additional report of the same scan, as FORMAT=PATH]: : _skillspector__report' \
+            '*--exclude=[exclude a relative POSIX path glob (local single-skill directory only)]: : _skillspector__exclude' \
+            '--no-llm[skip LLM analysis; use static analysis only (faster, less accurate)]' \
+            '(-r --recursive)'{-r,--recursive}'[scan immediate child directories as independent skills]' \
+            '--max-skills=[maximum skills in a local --recursive scan (default: 32)]:number of skills (at least 1): ' \
+            '(-b --baseline)'{-b+,--baseline=}'[drop the findings listed in this baseline file before scoring]:baseline file:_files -g "*.(yaml|yml|json)(-.D)"' \
+            '--show-suppressed[list findings suppressed by the baseline in the report]' \
+            '--use-shipped-baseline[apply the .skillspector-baseline.yaml shipped with the scanned skill]' \
+            '--inspect-dependencies[statically inspect public npm artifacts from v2/v3 lockfiles, without installing them]' \
+            '--transitive[follow transitive external references after the initial scan]' \
+            '--transitive-depth=[maximum transitive depth to scan for external references (default: 1)]:depth: ' \
+            '*--transitive-allow-prefix=[only scan transitive targets matching at least one canonical prefix]:https URL prefix: ' \
+            '*--transitive-deny-prefix=[skip transitive targets matching any canonical prefix]:https URL prefix: ' \
+            '--allow-budget-limits[let scanner runtime or output limits pass the default CLI gate]' \
+            '--fail-on-incomplete[exit 1 when relevant analysis is partial or incomplete]' \
+            '--min-coverage=[exit 1 when analysis coverage is below this percentage]:percentage (0-100): ' \
+            '--fail-on-findings[exit 1 when the scan reports one or more active findings]' \
+            '--mcp-registry[scan an MCP Registry payload or URL instead of a skill]' \
+            '--mcp-registry-compare=[compare registry snapshots with a previous JSON report (requires --mcp-registry)]:previous JSON report:_files -g "*.json(-.)"' \
+            '1: : _skillspector__scan_input' && ret=0
+          ;;
+        mcp)
+          _arguments -s -S : $help_opt \
+            '(-t --transport)'{-t+,--transport=}'[transport (default: stdio)]:transport:((stdio\:"FastMCP stdio for local CLI agents" http\:"loopback HTTP clients"))' \
+            '--host=[loopback IP to bind, http transport only (default: 127.0.0.1)]: : _skillspector__hosts' \
+            '--port=[port to bind, http transport only (default: 8000)]:port: ' && ret=0
+          ;;
+        baseline)
+          _arguments -s -S : $help_opt $scan_common \
+            '(-o --output)'{-o+,--output=}'[baseline file, or - for JSON on stdout (default: .skillspector-baseline.yaml)]: : _skillspector__baseline_output' \
+            '--no-llm[skip LLM analysis when generating the baseline (static analysis only)]' \
+            '--reason=[reason recorded for every suppressed finding]:reason: ' \
+            '1:skill directory, .zip, .md or URL:_files' && ret=0
+          ;;
+        publish-report)
+          _arguments -s -S : $help_opt \
+            '1:staged report:_files' \
+            '2:destination file:_files' \
+            '3:device number of the destination directory: ' \
+            '4:inode number of the destination directory: ' && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+_skillspector "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
