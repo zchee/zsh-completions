@@ -1,0 +1,1303 @@
+#compdef gemini-api
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+#
+# https://github.com/google-gemini/gemini-api-cli
+#
+# gemini-api 0.8.0 (v0.8.0-4-gf1c3b2b, built from commit f1c3b2bef1bf)
+#
+# The version string does not change between commits, so compare the commit in
+# `go version -m $(command -v gemini-api)` when checking whether this file is
+# current.
+#
+# Commands and flags come from the assembled cobra command tree at that commit
+# and were confirmed against the installed binary with probes that end in
+# `--zz-definitely-not-a-flag`, so that they always stop in flag parsing. The
+# binary accepted every flag on each of its 88 command paths. It rejected
+# every other flag name and letter, checked on one path per top-level command.
+#
+# Items marked "(hidden)" are accepted but absent from `--help` and from
+# `--help-global`:
+#   every command                --no-retries, --retry-config,
+#                                --retry-connection-errors,
+#                                --retry-max-elapsed-time
+#   root                         -v, --version
+#   environments files upload    -e, --environment, -f, --file
+#   environments files download  -e, --environment, -p, --path
+# The short names di, gfl, le and rss are ordinary aliases that help lists.
+#
+# Deliberately not completed:
+#   __complete, __completeNoDesc  cobra's completion endpoint
+#   image --upscale-no-prompt     internal marker that --task upscale sets
+#   web_search, image_search      undocumented synonyms for the image --search
+#                                 values web and image
+#
+# Model names come from `gemini-api models`, which is built into the binary and
+# needs no network. IDs of agents, templates, credentials, environments, files,
+# triggers, webhooks and voices are read from your account with the matching
+# read-only `list` command, using the credentials gemini-api itself would use.
+# Each ID and a short description (a name, schedule, status or webhook URL) are
+# cached under ${XDG_CACHE_HOME:-~/.cache}/zsh-completions/gemini-api-<what>,
+# readable only by you.
+#
+# Cache lifetime in seconds (default 60, and 86400 for the voice catalog):
+#   zstyle ':completion:*:*:gemini-api*:*' cache-ttl 300
+# Turn the account lookups off:
+#   zstyle ':completion:*:*:gemini-api*:*' account-lookup no
+#
+# Interaction IDs cannot be listed through the API, so they are not completed.
+#
+# -----------------------------------------------------------------------------
+
+# A free-text argument. A message shown while an option is being typed would
+# keep zsh from inserting that option, so none is given then.
+(( $+functions[_gemini-api__text] )) ||
+_gemini-api__text() {
+  [[ $PREFIX == -* ]] && return 1
+  _message "$*"
+}
+
+# Run a list command and keep its "ID<TAB>description" lines in $reply as
+# value:description pairs. Arguments: cache name, default TTL, jq filter, then
+# the command. An empty answer is cached as well; a failed one is not.
+(( $+functions[_gemini-api__fetch] )) ||
+_gemini-api__fetch() {
+  local name=$1 ttl filter=$3 out line
+  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/zsh-completions/gemini-api-$name
+  local default_ttl=$2
+  shift 3
+  local -a mtime
+  reply=()
+
+  zstyle -T ":completion:${curcontext}:" account-lookup || return 1
+  zstyle -s ":completion:${curcontext}:" cache-ttl ttl || ttl=$default_ttl
+  zmodload -F zsh/stat b:zstat 2>/dev/null
+  zmodload -F zsh/datetime p:EPOCHSECONDS 2>/dev/null
+
+  if [[ -r $cache ]] && zstat -A mtime +mtime -- $cache 2>/dev/null \
+      && (( EPOCHSECONDS - mtime[1] < ttl )); then
+    out=$(<$cache)
+  else
+    out=$(_call_program $name gemini-api "$@" --all --max-pages 5 -o json \
+      --jq ${(qq)filter} --raw-output=true --no-interactive --no-retries \
+      --timeout 5s 2>/dev/null </dev/null) || return 1
+    ( umask 077
+      mkdir -p -- ${cache:h} && print -r -- "$out" >| $cache ) 2>/dev/null
+  fi
+
+  for line in ${(f)out}; do
+    reply+=( "${${line%%$'\t'*}//:/\\:}:${line#*$'\t'}" )
+  done
+  (( $#reply ))
+}
+
+# IDs of one kind of resource. With -j they are offered as JSON strings, for
+# flags that take either a quoted ID or a JSON object.
+(( $+functions[_gemini-api__ids] )) ||
+_gemini-api__ids() {
+  # An option is being typed in place of the argument; do not look anything up.
+  [[ $PREFIX == -* ]] && return 1
+  local json entry
+  if [[ $1 == -j ]]; then
+    json=1
+    shift
+  fi
+  local kind=$1 label
+  local -a reply ids
+
+  case $kind in
+    agents|base-agents)
+      label='agent ID'
+      _gemini-api__fetch agents 60 \
+        '.agents[]?|[.id,(.description//.base_agent//"managed agent")]|@tsv' \
+        agent list
+      if [[ $kind == base-agents ]]; then
+        reply+=(
+          'deep-research-preview-04-2026:Deep Research (built in)'
+          'deep-research-max-preview-04-2026:Deep Research Max (built in)'
+          'antigravity-preview-05-2026:Antigravity (built in)'
+          'antigravity-preview-09-2026:Antigravity (built in)'
+        )
+      fi
+      ;;
+    templates)
+      label='agent template ID'
+      _gemini-api__fetch templates 60 \
+        '.agent_templates[]?|[.id,(.description//"agent template")]|@tsv' \
+        agent templates list
+      ;;
+    credentials)
+      label='credential ID'
+      _gemini-api__fetch credentials 60 \
+        '.credentials[]?|[.id,(.type//"credential")]|@tsv' \
+        credentials list
+      ;;
+    environments)
+      label='environment ID'
+      _gemini-api__fetch environments 60 \
+        '.environments[]?|[(.id|ltrimstr("environments/")),([.mode,.status,.created]|map(select(.!=null)|tostring)|join(", "))]|@tsv' \
+        environments list
+      ;;
+    files)
+      label='file (files/ID)'
+      _gemini-api__fetch files 60 \
+        '.files[]?|[.name,([.displayName,.mimeType]|map(select(.!=null))|join(", "))]|@tsv' \
+        files list --page-size 100
+      ;;
+    triggers)
+      label='trigger ID'
+      _gemini-api__fetch triggers 60 \
+        '.triggers[]?|[.id,([.display_name,.schedule,.status]|map(select(.!=null))|join(", "))]|@tsv' \
+        triggers list
+      ;;
+    webhooks)
+      label='webhook ID'
+      _gemini-api__fetch webhooks 60 \
+        '.webhooks[]?|[.id,([(.name//.uri),.state]|map(select(.!=null))|join(", "))]|@tsv' \
+        webhooks list
+      ;;
+    custom-voices)
+      label='custom voice ID'
+      _gemini-api__fetch custom-voices 60 \
+        '.voices[]?|[.id,([.display_name,.type]|map(select(.!=null))|join(", "))]|@tsv' \
+        voices list --type "'[\"prompted\",\"replicated\"]'"
+      ;;
+  esac
+
+  if (( ! $#reply )); then
+    _message "$label"
+  elif (( json )); then
+    # The ID without its description, unescaped and wrapped in quotes.
+    for entry in "${reply[@]}"; do
+      entry=${entry//\\:/$'\0'}
+      ids+=( "\"${${entry%%:*}//$'\0'/:}\"" )
+    done
+    _describe -t $kind "$label" reply ids
+  else
+    _describe -t $kind "$label" reply
+  fi
+}
+
+# Models from the catalog in the binary. The argument is the kind of command.
+(( $+functions[_gemini-api__models] )) ||
+_gemini-api__models() {
+  [[ $PREFIX == -* ]] && return 1
+  local want=$1 line
+  local -a reply models fields
+  case $want in
+    decide)
+      # Decision models are not in the catalog.
+      models=(
+        'gemini-decision-2:default'
+        'gemini-decision-1:previous generation'
+      )
+      ;;
+    *)
+      for line in ${(f)"$(_call_program models gemini-api models -o json \
+          --jq "'.[]|[.value,.group,.description]|@tsv'" --raw-output=true \
+          2>/dev/null </dev/null)"}; do
+        fields=( "${(@ps:\t:)line}" )
+        case $want in
+          text) [[ $fields[2] == (Gemini|Gemma|Robotics) ]] || continue ;;
+          tts) [[ $fields[1] == *tts* ]] || continue ;;
+          transcribe) [[ $fields[1] == *transcribe* ]] || continue ;;
+          all) ;;
+          *) [[ ${(L)fields[2]} == $want ]] || continue ;;
+        esac
+        models+=( "$fields[1]:$fields[3]" )
+      done
+      ;;
+  esac
+  if (( $#models )); then
+    _describe -t models 'model' models
+  else
+    _message 'model'
+  fi
+}
+
+# Voices for speech: the multilingual prebuilt voices and your custom ones.
+# The catalog also holds about 2100 regional voices (such as en-GB-...). They
+# are offered only once what was typed matches none of the others.
+(( $+functions[_gemini-api__voices] )) ||
+_gemini-api__voices() {
+  local -a reply prebuilt custom regional
+  prebuilt=(
+    'Achernar:female, Storyteller & Narrator'
+    'Achird:male, Companion & Peer'
+    'Algenib:male, Storyteller & Narrator'
+    'Algieba:male, High-Trust Advisor'
+    'Alnilam:male, High-Trust Advisor'
+    'Aoede:female, Video Voiceover & Host'
+    'Autonoe:female, Advertising Pitch & Commerce'
+    'Callirrhoe:female, Companion & Peer'
+    'Charon:male, News & Podcast Host'
+    'Despina:female, Educational Tutor'
+    'Enceladus:male, Storyteller & Narrator'
+    'Erinome:female, Educational Tutor'
+    'Fenrir:male, Video Voiceover & Host'
+    'Gacrux:female, High-Trust Advisor'
+    'Iapetus:male, Tech Support Agent'
+    'Kore:female, News & Podcast Host'
+    'Laomedeia:female, Advertising Pitch & Commerce'
+    'Leda:female, Video Voiceover & Host'
+    'Orus:male, High-Trust Advisor'
+    'Puck:male, Podcaster'
+    'Pulcherrima:neutral, Customer Support Agent'
+    'Rasalgethi:male, Educational Tutor'
+    'Sadachbia:male, News & Podcast Host'
+    'Sadaltager:male, Educational Tutor'
+    'Schedar:male, Tech Support Agent'
+    'Sulafat:female, Customer Support Agent'
+    'Umbriel:male, Companion & Peer'
+    'Vindemiatrix:female, Coach & Motivational Guide'
+    'Zephyr:female, Advertising Pitch & Commerce'
+    'Zubenelgenubi:male, Companion & Peer'
+  )
+  _gemini-api__fetch custom-voices 60 \
+    '.voices[]?|[.id,([.display_name,.type]|map(select(.!=null))|join(", "))]|@tsv' \
+    voices list --type "'[\"prompted\",\"replicated\"]'" && custom=( "${reply[@]}" )
+
+  # The API's own IDs are lower case, so accept kore for Kore.
+  _describe -t voices 'voice' prebuilt -M 'm:{a-z}={A-Z}' -- custom && return 0
+
+  _gemini-api__fetch voices 86400 \
+    '.voices[]?|[.id,([.display_name,.language_code,.gender,.persona]|map(select(.!=null))|join(", "))]|@tsv' \
+    voices list --page-size 1000 && regional=( "${reply[@]}" )
+  _describe -t regional-voices 'regional voice' regional
+}
+
+# --multi-speaker Speaker=Voice,Speaker=Voice
+(( $+functions[_gemini-api__speakers] )) ||
+_gemini-api__speakers() {
+  compset -P '*,'
+  if compset -P '*='; then
+    _gemini-api__voices
+  else
+    _message 'speaker name (Speaker=Voice,Speaker=Voice)'
+  fi
+}
+
+# --body: JSON text, @PATH to read a file, @- to read stdin.
+(( $+functions[_gemini-api__body] )) ||
+_gemini-api__body() {
+  local expl
+  if compset -P '@'; then
+    _alternative \
+      'files:request body file:_files' \
+      'stdin:standard input:((-\:"read stdin to EOF"))'
+  else
+    _message 'request body (JSON, @PATH reads a file, @- reads stdin)'
+    _wanted body expl 'file reference' compadd -S '' -- @
+  fi
+}
+
+# --input: a local path or files/ID. Uploaded files are looked up only after
+# "files/" has been typed. With "audio-video", other local files are left out.
+(( $+functions[_gemini-api__media] )) ||
+_gemini-api__media() {
+  local expl ret=1
+  if [[ $PREFIX == files/* ]]; then
+    _gemini-api__ids files && ret=0
+    [[ -d files ]] && _files && ret=0
+    return ret
+  fi
+  if [[ $1 == audio-video ]]; then
+    _files -g '*.(#i)(mp3|wav|ogg|m4a|flac|aac|opus|aiff|mp4|webm|mov|avi|mpeg|mpg|flv|wmv|3gp)' && ret=0
+  else
+    _files && ret=0
+  fi
+  [[ ! -d files ]] && _wanted uploaded expl 'uploaded file' \
+    compadd -S '' -- files/ && ret=0
+  return ret
+}
+
+# One element of a JSON array of strings. Arguments: tag, then the values.
+# Offers ["value"] when nothing is typed, and "value" after an opening bracket
+# or a comma. Typing a comma drops the closing bracket again.
+(( $+functions[_gemini-api__json_list] )) ||
+_gemini-api__json_list() {
+  local tag=$1 open='["' quote='"' expl
+  shift
+  local -a values
+  if compset -P '*,( )#' || compset -P '(\\|)\['; then
+    open='"'
+    compset -P '(\\|)\"' && open=
+  fi
+  # A -P prefix is inserted as is, so it has to be quoted by hand.
+  case $compstate[quote] in
+    '') open=${${open//\[/\\[}//\"/\\\"} ;;
+    \") open=${open//\"/\\\"} ;;
+  esac
+  values=( ${^@}$quote )
+  _wanted $tag expl "${tag//-/ } (JSON array)" \
+    compadd -P "$open" -S ']' -r ',' -d "($*)" -a values
+}
+
+(( $+functions[_gemini-api__mime_types] )) ||
+_gemini-api__mime_types() {
+  local -a types
+  types=(
+    image/{png,jpeg,webp,gif,heic,heif,bmp,tiff}
+    audio/{mp3,wav,ogg,m4a,flac,aac,opus,aiff}
+    video/{mp4,webm,mov,avi,mpeg,x-flv,wmv,3gpp}
+    application/{pdf,json}
+    text/{plain,markdown,csv,html,xml,css,yaml,javascript,x-typescript,x-python,x-go}
+  )
+  _wanted mime-types expl 'MIME type' _multi_parts / types
+}
+
+(( $+functions[_gemini-api__image_size] )) ||
+_gemini-api__image_size() {
+  local -a sizes
+  sizes=(
+    '512:gemini-3.1-flash-image only'
+    '1K' '2K' '4K' '8K'
+  )
+  _describe -t sizes 'image size (or WIDTHxHEIGHT in pixels)' sizes
+}
+
+# Comma-separated list. Arguments: tag, then the values.
+(( $+functions[_gemini-api__comma_list] )) ||
+_gemini-api__comma_list() {
+  local tag=$1
+  shift
+  _values -s , "${tag//-/ }" "$@"
+}
+
+(( $+functions[_gemini-api__skill_agents] )) ||
+_gemini-api__skill_agents() {
+  _values -s , 'agent' \
+    'antigravity[Antigravity (default)]' \
+    'gemini-cli[Gemini CLI (default)]' \
+    'claude-code[Claude Code (default)]' \
+    'codex[Codex (default)]' \
+    'cursor[Cursor (default)]' \
+    'github-copilot[GitHub Copilot]' \
+    'opencode[OpenCode]' \
+    'windsurf[Windsurf]' \
+    'amp[Amp]' \
+    'kiro-cli[Kiro CLI]' \
+    '(antigravity gemini-cli claude-code codex cursor github-copilot opencode windsurf amp kiro-cli)all[every agent]'
+}
+
+# Positional arguments of `environments files upload|download`. When one of the
+# two values is given through its hidden flag, the only argument left is the
+# other one.
+(( $+functions[_gemini-api__env_file_args] )) ||
+_gemini-api__env_file_args() {
+  [[ $PREFIX == -* ]] && return 1
+  local direction=$1 position=$2 want
+  local env_given=${opt_args[(I)(-e|--environment)]}
+  local file_given=${opt_args[(I)(-f|--file)]}
+  [[ $direction == download ]] && file_given=${opt_args[(I)(-p|--path)]}
+
+  if [[ -n $env_given && -n $file_given ]] \
+      || [[ $position == 2 && -n $env_given$file_given ]]; then
+    _message 'no more arguments'
+    return 1
+  fi
+  want=environment
+  [[ $position == 2 || -n $env_given ]] && want=file
+
+  if [[ $want == environment ]]; then
+    _gemini-api__ids environments
+  elif [[ $direction == upload ]]; then
+    _files
+  else
+    _message 'file path inside the environment'
+  fi
+}
+
+# Subcommands of a command path; the root is the empty path.
+(( $+functions[_gemini-api__commands] )) ||
+_gemini-api__commands() {
+  local -a commands
+  case $1 in
+    '')
+      commands=(
+        'agent:Run interactions with Gemini models or managed agents, and manage agent definitions'
+        'analyze:Ask questions about images, audio, video, documents, text files, or YouTube URLs (gemini-4-neon)'
+        'auth:Manage authentication credentials'
+        'configure:Configure authentication, global parameters, and preferences'
+        'credentials:(experimental) Manage stored credentials (bearer tokens, OAuth2, environment variables) that agents inject into...'
+        'decide:Ask yes/no, pick-one, and rating questions about text or media (gemini-decision-2)'
+        'environments:(experimental) Manage sandbox environments and inspect environment files'
+        'files:Upload, list, inspect, register, and delete files (48-hour retention)'
+        'generate:Text & multimodal generation (gemini-4-neon)'
+        'image:Generate or edit images (gemini-nano-banana-3)'
+        'models:Show the curated offline model catalog'
+        'music:Music generation (lyria-4)'
+        'transcribe:Audio/video → text (timestamps, captions) (gemini-transcribe-1)'
+        'triggers:(experimental) Schedule and manage cron triggers that run managed agents'
+        'tts:Text to speech (gemini-3.8-flash-tts)'
+        'video:Generate & edit video conversationally (gemini-omni-1.2-flash)'
+        'voices:Design, replicate, list, inspect, and delete voices'
+        'webhooks:Manage webhook endpoints and signing secrets for event delivery'
+        'whoami:Display current authentication and global parameter configuration'
+        'completion:Generate the autocompletion script for the specified shell'
+        'explore:Interactively browse and run commands'
+        'help:Help about any command'
+        'install-skill:Install the gemini-api-cli agent skill for AI coding assistants'
+        'version:Print the CLI version'
+      )
+      ;;
+    'agent')
+      commands=(
+        'run:Run an interaction with a Gemini model or a managed agent'
+        'cancel:Cancel an in-progress interaction by interaction ID'
+        'create:(experimental) Create a managed agent definition'
+        'delete:(experimental) Delete a managed agent definition by ID'
+        'delete-interaction:Delete an interaction by interaction ID'
+        'di:(alias for delete-interaction) Delete an interaction by interaction ID'
+        'get:(experimental) Get a managed agent definition by ID'
+        'list:(experimental) List managed agent definitions'
+        'status:Get status and output of an interaction by interaction ID'
+        'templates:Create, list, inspect, update, and delete reusable agent templates'
+        'update:(experimental) Update a managed agent definition by ID'
+      )
+      ;;
+    'agent templates')
+      commands=(
+        'create:Create a reusable agent template'
+        'delete:Delete an agent template and all its versions'
+        'get:Get an agent template by ID or version'
+        'list:List reusable agent templates'
+        'update:Update an agent template by creating a new version'
+      )
+      ;;
+    'auth')
+      commands=(
+        'login:Get a Gemini API key in Google AI Studio or store credentials'
+        'logout:Clear all stored authentication credentials'
+        'whoami:Display current authentication and global parameter configuration'
+      )
+      ;;
+    'credentials')
+      commands=(
+        'create:(experimental) Create a credential'
+        'delete:(experimental) Delete a credential by ID'
+        'get:(experimental) Get a credential by ID'
+        'list:(experimental) List credentials'
+        'update:(experimental) Update a credential by ID'
+      )
+      ;;
+    'environments')
+      commands=(
+        'connect:Connect this machine as a single-environment sandbox worker'
+        'create:(experimental) Create a sandbox environment'
+        'delete:(experimental) Delete a sandbox environment by ID'
+        'files:(experimental) List and inspect files in an environment'"'"'s snapshot'
+        'get:(experimental) Get a sandbox environment by ID'
+        'list:(experimental) List sandbox environments'
+        'poll:Poll for queued interactions and dispatch them to sandbox workers'
+        'serve:Execute a pre-leased interaction in a sandbox worker'
+      )
+      ;;
+    'environments files')
+      commands=(
+        'download:Download a single file'"'"'s raw content from an environment'
+        'list:(experimental) List or inspect files in an environment snapshot'
+        'upload:Upload a local file or archive into an environment'
+      )
+      ;;
+    'files')
+      commands=(
+        'delete:Delete a file'
+        'generated-files-list:List files generated on the project'"'"'s behalf'
+        'gfl:(alias for generated-files-list) List files generated on the project'"'"'s behalf'
+        'get:Get a file'"'"'s metadata and processing state'
+        'list:List uploaded and registered files'
+        'register:Register Google Cloud Storage objects as files without copying them'
+        'upload:Upload a local file to the Files API (48h TTL)'
+      )
+      ;;
+    'models')
+      commands=(
+        'get:Get a model'"'"'s live metadata (version, token limits, supported methods)'
+        'list:List the models the API serves'
+      )
+      ;;
+    'triggers')
+      commands=(
+        'delete:(experimental) Delete a trigger by ID'
+        'get:(experimental) Get a trigger by ID'
+        'list:(experimental) List triggers for a project'
+        'list-executions:(experimental) List executions for a trigger'
+        'le:(alias for list-executions) (experimental) List executions for a trigger'
+        'run:(experimental) Run a trigger immediately'
+        'update:(experimental) Update a trigger by ID'
+      )
+      ;;
+    'voices')
+      commands=(
+        'create:Create a custom voice from a prompt or reference audio'
+        'delete:Delete a custom stored voice by ID'
+        'get:Get a custom stored voice by ID'
+        'list:List custom and prebuilt voices'
+      )
+      ;;
+    'webhooks')
+      commands=(
+        'create:Create a webhook endpoint'
+        'delete:Delete a webhook by ID'
+        'get:Get a webhook by ID'
+        'list:List webhook endpoints'
+        'ping:Send a ping event to a webhook'
+        'rotate-signing-secret:Rotate the signing secret for a webhook'
+        'rss:(alias for rotate-signing-secret) Rotate the signing secret for a webhook'
+        'update:Update a webhook by ID'
+      )
+      ;;
+    'completion')
+      commands=(
+        'bash:Generate the autocompletion script for bash'
+        'fish:Generate the autocompletion script for fish'
+        'powershell:Generate the autocompletion script for powershell'
+        'zsh:Generate the autocompletion script for zsh'
+      )
+      ;;
+    *)
+      _message 'no more arguments'
+      return 1
+      ;;
+  esac
+  _describe -t commands "${1:-gemini-api} command" commands
+}
+
+# `help [COMMAND]...`: the words before the cursor name the command path.
+(( $+functions[_gemini-api__help] )) ||
+_gemini-api__help() {
+  local -a parents
+  parents=( ${${(@)words[2,CURRENT-1]}:#-*} )
+  _gemini-api__commands "$parents"
+}
+
+# Options and arguments of a command without subcommands.
+(( $+functions[_gemini-api__leaf] )) ||
+_gemini-api__leaf() {
+  case $1 in
+    'agent run')
+      _arguments -s -S $global_opts \
+        '(-m --model)--agent=[Managed agent to run (see "gemini-api agent list")]:agent: _gemini-api__ids base-agents' \
+        '--auto-continue=-[Keep sending the request while the response asks to continue, and combine the responses]::boolean:(true false)' \
+        '--background[Return immediately with an interaction ID]' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--continuation-token=[Resume a cut-off interaction from its checkpoint]:continuation token: ' \
+        '*'{-i+,--input=}'[Local path, files/<id>, or YouTube URL to include as input]:local path, files/ID or YouTube URL: _gemini-api__media' \
+        '--max-continuations=[Maximum number of responses to request when continuing automatically]:number: ' \
+        '--mime-type=[Override the detected MIME type (one --input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model --agent)'{-m+,--model=}'[Model to run (see "gemini-api models")]:model: _gemini-api__models text' \
+        '--previous-interaction-id=[Continue from an earlier interaction by passing its interaction ID]:interaction ID: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '--store=-[Store the interaction server-side for later retrieval or multi-turn continuation]::boolean:(true false)' \
+        '--stream=-[Stream the reply as it is generated]::boolean:(true false)' \
+        '*: : _gemini-api__text input'
+      ;;
+    'agent cancel')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the interaction to cancel]:interaction ID: ' \
+        '(-i --id)1: : _gemini-api__text interaction ID'
+      ;;
+    'agent create')
+      _arguments -s -S $global_opts \
+        '(-a --agent-config)'{-a+,--agent-config=}'[Agent configuration]:JSON object (keys max_total_tokens, model): ' \
+        '--base-agent=[The base agent to extend]:base agent: _gemini-api__ids base-agents' \
+        '--base-environment=[Base environment of the agent]:"ID" or JSON object: _gemini-api__ids -j environments' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--description=[Agent description for developers to quickly read and understand]:description: ' \
+        '--environment=[Environment of the agent]:"ID" or JSON object: _gemini-api__ids -j environments' \
+        '--environment-id=[Set by the server; ignored on create]:environment id: ' \
+        '(-i --id)'{-i+,--id=}'[(required) The unique identifier for the agent]:id: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --system-instruction)'{-s+,--system-instruction=}'[System instruction for the agent]:system instruction: ' \
+        '--template=[Optional template version the agent is instantiated from (e.g. "video-agent@v1" or "video-agent@latest")]:template[@version]: _gemini-api__ids templates' \
+        '(-t --tools)'{-t+,--tools=}'[The tools available to the agent]:JSON array of tools: '
+      ;;
+    'agent delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the agent to delete]:agent ID: _gemini-api__ids agents' \
+        '(-i --id)1:agent ID: _gemini-api__ids agents'
+      ;;
+    'agent delete-interaction'|'agent di')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the interaction to delete]:interaction ID: ' \
+        '(-i --id)1: : _gemini-api__text interaction ID'
+      ;;
+    'agent get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the agent to retrieve]:agent ID: _gemini-api__ids agents' \
+        '(-i --id)1:agent ID: _gemini-api__ids agents'
+      ;;
+    'agent list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of agents to return per page]:number: ' \
+        '--page-token=[Page token from a previous agent list call]:page token: ' \
+        '(-t --template)'{-t+,--template=}'[Restrict results to agents instantiated from this template]:template[@version]: _gemini-api__ids templates'
+      ;;
+    'agent status')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the interaction to retrieve]:interaction ID: ' \
+        '--include-input[If true, includes the input in the response]' \
+        '(-l --last-event-id)'{-l+,--last-event-id=}'[If set, resumes the interaction stream from the chunk after the event marked by the event id]:last event id: ' \
+        '(-s --stream)-s[Stream the interaction'"'"'s events (replayed from the start for a finished interaction) instead of returning the...]' \
+        '(-s --stream)--stream=-[Stream the interaction'"'"'s events (replayed from the start for a finished interaction) instead of returning the...]::boolean:(true false)' \
+        '(-i --id)1: : _gemini-api__text interaction ID'
+      ;;
+    'agent templates create')
+      _arguments -s -S $global_opts \
+        '(-a --agent-config)'{-a+,--agent-config=}'[Agent configuration]:JSON object (keys max_total_tokens, model): ' \
+        '(-b --base-agent)'{-b+,--base-agent=}'[The base agent to extend]:base agent: _gemini-api__ids base-agents' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--description=[Template description for developers]:description: ' \
+        '(-e --environment)'{-e+,--environment=}'[Configuration for a custom environment]:"ID" or JSON object: _gemini-api__ids -j environments' \
+        '(-f --from-agent)'{-f+,--from-agent=}'[ID of an existing agent to create the template from]:agent: _gemini-api__ids agents' \
+        '(-i --id)'{-i+,--id=}'[User-provided ID on create (e.g. "video-agent")]:id: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --system-instruction)'{-s+,--system-instruction=}'[System instruction for the agent template]:system instruction: ' \
+        '(-t --tools)'{-t+,--tools=}'[The tools available to agents created from this template]:JSON array of tools: '
+      ;;
+    'agent templates delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the agent template to delete]:template ID: _gemini-api__ids templates' \
+        '(-i --id)1:template ID: _gemini-api__ids templates'
+      ;;
+    'agent templates get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The name of the agent template to retrieve]:template ID: _gemini-api__ids templates' \
+        '(-i --id)1:template ID: _gemini-api__ids templates'
+      ;;
+    'agent templates list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of agent templates to return per page]:number: ' \
+        '--page-token=[Page token from a previous agent templates list call]:page token: '
+      ;;
+    'agent templates update')
+      _arguments -s -S $global_opts \
+        '(-a --agent-config)'{-a+,--agent-config=}'[Agent configuration]:JSON object (keys max_total_tokens, model): ' \
+        '(-b --base-agent)'{-b+,--base-agent=}'[The base agent to extend]:base agent: _gemini-api__ids base-agents' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--description=[Template description for developers]:description: ' \
+        '(-e --environment)'{-e+,--environment=}'[Configuration for a custom environment]:"ID" or JSON object: _gemini-api__ids -j environments' \
+        '(-i --id 1)'{-i+,--id=}'[The name of the agent template to update]:template ID: _gemini-api__ids templates' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --system-instruction)'{-s+,--system-instruction=}'[System instruction for the agent template]:system instruction: ' \
+        '(-t --tools)'{-t+,--tools=}'[The tools available to agents created from this template]:JSON array of tools: ' \
+        '(-u --update-mask)'{-u+,--update-mask=}'[The list of fields to update]:fields: _gemini-api__comma_list field agent_config base_agent description system_instruction tools environment' \
+        '(-i --id)1:template ID: _gemini-api__ids templates'
+      ;;
+    'agent update')
+      _arguments -s -S $global_opts \
+        '(-a --agent-config)'{-a+,--agent-config=}'[Agent configuration]:JSON object (keys max_total_tokens, model): ' \
+        '--base-agent=[The base agent to extend]:base agent: _gemini-api__ids base-agents' \
+        '--base-environment=[Base environment of the agent]:"ID" or JSON object: _gemini-api__ids -j environments' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--description=[Agent description for developers to quickly read and understand]:description: ' \
+        '(-i --id 1)'{-i+,--id=}'[The name of the agent to update]:agent ID: _gemini-api__ids agents' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --system-instruction)'{-s+,--system-instruction=}'[System instruction for the agent]:system instruction: ' \
+        '--template=[Optional template version the agent is instantiated from (e.g. "video-agent@v1" or "video-agent@latest")]:template[@version]: _gemini-api__ids templates' \
+        '--tools=[The tools available to the agent]:JSON array of tools: ' \
+        '(-u --update-mask)'{-u+,--update-mask=}'[The list of fields to update]:fields: _gemini-api__comma_list field agent_config base_agent description system_instruction tools base_environment template' \
+        '(-i --id)1:agent ID: _gemini-api__ids agents'
+      ;;
+    analyze)
+      _arguments -s -S $global_opts \
+        '*'{-i+,--input=}'[(required) Local path, files/<id>, or YouTube URL to analyze]:local path, files/ID or YouTube URL: _gemini-api__media' \
+        '--mime-type=[Override the detected MIME type (one input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model)'{-m+,--model=}'[Override model (default: gemini-4-neon)]:model: _gemini-api__models text' \
+        '--stdin[Read text to analyze from stdin to EOF (sent after the --input media, before the question)]' \
+        '--system=[System instruction to steer the analysis]:system: ' \
+        '*: : _gemini-api__text question'
+      ;;
+    configure)
+      _arguments -s -S $global_opts \
+        '*--clear=[Remove stored values without opening the form]:stored value: _gemini-api__comma_list stored-value api-key access-token api-version api-revision user-project default-output-format' \
+        '--default-output-format=[Store the default output format without opening the form]:output format (empty clears it):(pretty json yaml table toon)'
+      ;;
+    'credentials create')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-b --body-param)'{-b+,--body-param=}'[Credential configuration]:JSON object: ' \
+        '--body-param.bearer-token=[Bearer token configuration]:JSON object: ' \
+        '--body-param.bearer-token.header-name=[Header name to inject the token into]:header name: ' \
+        '--body-param.bearer-token.id=[(required) Unique identifier for the credential]:id: ' \
+        '--body-param.bearer-token.prefix=[Prefix to prepend to the token]:prefix: ' \
+        '--body-param.bearer-token.token=[(required) The static bearer token]:token: ' \
+        '--body-param.environment-variable=[Environment variable configuration]:JSON object: ' \
+        '--body-param.oauth2=[OAuth2 configuration]:JSON object: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]'
+      ;;
+    'credentials delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Credential ID, as given on create]:credential ID: _gemini-api__ids credentials' \
+        '(-i --id)1:credential ID: _gemini-api__ids credentials'
+      ;;
+    'credentials get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Credential ID, as given on create]:credential ID: _gemini-api__ids credentials' \
+        '(-i --id)1:credential ID: _gemini-api__ids credentials'
+      ;;
+    'credentials list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of credentials to return]:number: ' \
+        '--page-token=[Pagination token]:page token: '
+      ;;
+    'credentials update')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-b --body-param)'{-b+,--body-param=}'[Credential configuration]:JSON object: ' \
+        '--body-param.bearer-token=[Bearer token configuration]:JSON object: ' \
+        '--body-param.bearer-token.header-name=[Header name to inject the token into]:header name: ' \
+        '--body-param.bearer-token.prefix=[Prefix to prepend to the token]:prefix: ' \
+        '--body-param.bearer-token.token=[The static bearer token]:token: ' \
+        '--body-param.environment-variable=[Environment variable configuration]:JSON object: ' \
+        '--body-param.oauth2=[OAuth2 configuration]:JSON object: ' \
+        '(-i --id 1)'{-i+,--id=}'[Credential ID, as given on create]:credential ID: _gemini-api__ids credentials' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-u --update-mask)'{-u+,--update-mask=}'[The list of fields to update]:fields: _gemini-api__comma_list field header_name prefix token injection_location trusted_domains value client_id client_secret refresh_token scopes' \
+        '(-i --id)1:credential ID: _gemini-api__ids credentials'
+      ;;
+    decide)
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '*'{-i+,--input=}'[(required) Local path, files/<id>, or https:// image/audio/video/PDF link]:local path, files/ID or https\:// link: _gemini-api__media' \
+        '--mime-type=[Override the detected MIME type (one --input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model)'{-m+,--model=}'[Override model (default: gemini-decision-2)]:model: _gemini-api__models decide' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '--stdin[Read input text from stdin to EOF instead of a JSON body]' \
+        '*: : _gemini-api__text question'
+      ;;
+    'environments connect')
+      _arguments -s -S $global_opts \
+        '--command-timeout=[Maximum timeout for execute_bash commands]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--disable-bash[Disable the execute_bash tool completely]' \
+        '--environment-key=[Self-hosted environment key (or GEMINI_ENVIRONMENT_KEY)]:environment key: ' \
+        '--heartbeat-interval=[In-band stream heartbeat interval]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--max-concurrent=[Maximum concurrent interactions to execute on this machine]:number: ' \
+        '--poll-interval=[Base polling interval between LeaseInteractions requests]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--quiet[Suppress operational progress logs on stderr]' \
+        '--root-dir=[Root directory confining built-in file tools (execute_bash is not sandboxed)]:directory:_files -/' \
+        '--workdir=[Working directory for bash and relative tool paths (must reside within --root-dir)]:directory:_files -/' \
+        '--worker-id=[Unique worker identifier]:worker id: '
+      ;;
+    'environments create')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-c --custom-config)'{-c+,--custom-config=}'[Arbitrary customer-defined JSON configuration passed through to the self-hosted environment poller]:JSON object: ' \
+        '(-e --env)'{-e+,--env=}'[Environment variables to set in the sandbox environment]:JSON object: ' \
+        '(-f --from-environment)'{-f+,--from-environment=}'[The source environment to copy/fork from]:environment: _gemini-api__ids environments' \
+        '(-m --mode)'{-m+,--mode=}'[The compute lifecycle mode for an environment]:mode:(on_demand self_hosted)' \
+        '(-n --network)'{-n+,--network=}'[Network access of the environment]:"disabled" or JSON object:('"'"'"disabled"'"'"')' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --sources)'{-s+,--sources=}'[Sources to be mounted into the environment]:JSON array of sources: ' \
+        '--system-instruction=[System instruction applied to interactions running in this environment]:system instruction: '
+      ;;
+    'environments delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Environment to delete]:environment ID: _gemini-api__ids environments' \
+        '(-i --id)1:environment ID: _gemini-api__ids environments'
+      ;;
+    'environments files download')
+      _arguments -s -S $global_opts \
+        '(-e --environment)'{-e+,--environment=}'[(hidden) Environment ID or environments/<id>]:environment: _gemini-api__ids environments' \
+        '--out=[Write the downloaded file to this path or into this directory (default: ./<basename>)]:output file or directory:_files' \
+        '(-p --path)'{-p+,--path=}'[(hidden) File path inside the environment]:path inside the environment: ' \
+        '1: : _gemini-api__env_file_args download 1' \
+        '2: : _gemini-api__env_file_args download 2'
+      ;;
+    'environments files list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '(-e --environment)'{-e+,--environment=}'[(required) Environment to read, as environments/<id> or a bare id]:environment: _gemini-api__ids environments' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of entries to return per page (for directory listing)]:number: ' \
+        '--page-token=[Pagination token for directory listing]:page token: ' \
+        '(-p --path)'{-p+,--path=}'[(required) File or directory path relative to the workspace root (e.g. src)]:path inside the environment: ' \
+        '(-r --recursive)'{-r,--recursive}'[If true and the path is a directory, recursively lists all files]'
+      ;;
+    'environments files upload')
+      _arguments -s -S $global_opts \
+        '(-e --environment)'{-e+,--environment=}'[(hidden) Environment ID or environments/<id>]:environment: _gemini-api__ids environments' \
+        '--extract[Extract a caller-provided .tar or .tar.gz archive into the destination directory]' \
+        '(-f --file)'{-f+,--file=}'[(hidden) Local file path to upload]:file:_files' \
+        '--mime-type=[MIME type override (inferred from file extension when omitted)]:MIME type: _gemini-api__mime_types' \
+        '--overwrite[Overwrite existing file(s) at the destination path]' \
+        '(-p --path)'{-p+,--path=}'[Destination path inside the environment (default: basename of <local-file>)]:path inside the environment: ' \
+        '1: : _gemini-api__env_file_args upload 1' \
+        '2: : _gemini-api__env_file_args upload 2'
+      ;;
+    'environments get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Environment to get]:environment ID: _gemini-api__ids environments' \
+        '(-i --id)1:environment ID: _gemini-api__ids environments'
+      ;;
+    'environments list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '(-m --mode)'{-m+,--mode=}'[Filter environments by compute lifecycle mode]:mode:(on_demand self_hosted)' \
+        '--page-size=[Maximum number of environments to return]:number: ' \
+        '--page-token=[Pagination token]:page token: '
+      ;;
+    'environments poll')
+      _arguments -s -S $global_opts \
+        '--environment=[Optional environment_id scope for polling (or GEMINI_ENVIRONMENT_ID)]:environment: _gemini-api__ids environments' \
+        '--environment-key=[Self-hosted environment key (or GEMINI_ENVIRONMENT_KEY)]:environment key: ' \
+        '--handoff-heartbeat-interval=[Heartbeat interval while provisioning and handing off a lease to a cold-starting worker]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--max-interactions=[Maximum interactions to request per LeaseInteractions call]:number: ' \
+        '--poll-interval=[Polling interval between LeaseInteractions requests]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--poller-id=[Unique poller identifier]:poller id: ' \
+        '--provision-cmd=[Shell command executed via sh -c to provision a worker and dispatch a leased interaction (receives v1 JSON on...]:shell command:_cmdstring' \
+        '--provision-timeout=[Timeout for --provision-cmd handoff]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--quiet[Suppress operational progress logs on stderr]'
+      ;;
+    'environments serve')
+      _arguments -s -S $global_opts \
+        '--command-timeout=[Maximum timeout for execute_bash commands]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--disable-bash[Disable the execute_bash tool completely]' \
+        '--environment-key=[Self-hosted environment key (or GEMINI_ENVIRONMENT_KEY)]:environment key: ' \
+        '--heartbeat-interval=[In-band stream heartbeat interval]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--interaction-id=[Pre-leased interaction_id to execute (requires --lease-token)]:interaction ID: ' \
+        '--lease-token=[Lease token for --interaction-id]:lease token: ' \
+        '--quiet[Suppress operational progress logs on stderr]' \
+        '--root-dir=[Root directory confining built-in file tools (execute_bash is not sandboxed)]:directory:_files -/' \
+        '--workdir=[Working directory for bash and relative tool paths (must reside within --root-dir)]:directory:_files -/' \
+        '--worker-id=[Unique worker identifier]:worker id: '
+      ;;
+    'files delete')
+      _arguments -s -S $global_opts \
+        '(-f --file 1)'{-f+,--file=}'[File to delete, as files/<id> or a bare id]:file: _gemini-api__ids files' \
+        '(-f --file)1:file: _gemini-api__ids files'
+      ;;
+    'files generated-files-list'|'files gfl')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of generated files to return per page (default 10, maximum 50)]:number: ' \
+        '--page-token=[Page token from a previous generated-files list call]:page token: '
+      ;;
+    'files get')
+      _arguments -s -S $global_opts \
+        '(-f --file 1)'{-f+,--file=}'[File to get, as files/<id> or a bare id]:file: _gemini-api__ids files' \
+        '(-f --file)1:file: _gemini-api__ids files'
+      ;;
+    'files list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of files to return per page (default 10, maximum 100)]:number: ' \
+        '--page-token=[Page token from a previous files list call]:page token: '
+      ;;
+    'files register')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-u --uris)'{-u+,--uris=}'[(required) The gs:// URIs of the Google Cloud Storage objects to register]:JSON array of gs\:// URIs, e.g. ["gs\://bucket/object"]: '
+      ;;
+    'files upload')
+      _arguments -s -S $global_opts \
+        '--display-name=[Human-readable display name for the file]:display name: ' \
+        '--mime-type=[Override the detected MIME type]:MIME type: _gemini-api__mime_types' \
+        '--wait[Wait until the uploaded file is ready for use]' \
+        '--wait-timeout=[Maximum time to wait when --wait is set]:duration (e.g. 500ms, 30s, 5m): ' \
+        '1:file:_files'
+      ;;
+    generate)
+      _arguments -s -S $global_opts \
+        '--auto-continue=-[Keep sending the request while the response asks to continue, and combine the responses]::boolean:(true false)' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--continuation-token=[Resume a cut-off interaction from its checkpoint]:continuation token: ' \
+        '*'{-i+,--input=}'[Local path, files/<id>, or YouTube URL to include as input]:local path, files/ID or YouTube URL: _gemini-api__media' \
+        '--max-continuations=[Maximum number of responses to request when continuing automatically]:number: ' \
+        '--mime-type=[Override the detected MIME type (one --input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model)'{-m+,--model=}'[Model to use (see "gemini-api models")]:model: _gemini-api__models text' \
+        '--previous-interaction-id=[Continue from an earlier interaction by passing its interaction ID]:interaction ID: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '--stdin[Read prompt text from stdin to EOF instead of a JSON body (sent before the positional prompt, if any)]' \
+        '--store=-[Store the interaction server-side for later retrieval or multi-turn continuation]::boolean:(true false)' \
+        '--stream=-[Stream the reply as it is generated]::boolean:(true false)' \
+        '--system=[System instruction to steer the model]:system: ' \
+        '*: : _gemini-api__text prompt'
+      ;;
+    image)
+      _arguments -s -S $global_opts \
+        '--aspect-ratio=[Aspect ratio of the output image (e.g. 1:1, 2:3, 3:2, 3:4, ...)]:aspect ratio:(1\:1 2\:3 3\:2 3\:4 4\:3 4\:5 5\:4 9\:16 16\:9 21\:9 1\:4 4\:1 1\:8 8\:1)' \
+        '--auto-continue=-[Keep sending the request while the response asks to continue, and combine the responses]::boolean:(true false)' \
+        '--background=[Background transparency mode (e.g. auto, transparent, opaque)]:background:(auto transparent opaque)' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--image-size=[Output size: 1K, 2K, 4K, 8K (512 on 3.1-flash-image), or WxH pixels (e.g. 1800x1350)]:image size: _gemini-api__image_size' \
+        '*'{-i+,--input=}'[Local path, files/<id>, or YouTube URL to include as input]:local path, files/ID or YouTube URL: _gemini-api__media' \
+        '--input-resolution=[Input image/video detail: low, medium, high, or ultra_high]:input detail:(low medium high ultra_high)' \
+        '--mask=[Lossless PNG mask]:PNG mask:_files -g '"'"'*.(#i)png'"'"'' \
+        '--max-continuations=[Maximum number of responses to request when continuing automatically]:number: ' \
+        '--mime-type=[Override the detected MIME type (one --input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model)'{-m+,--model=}'[Override the image model]:model: _gemini-api__models image' \
+        '(--raw-response)--out=[Write the image to this file (or into this directory)]:output file or directory:_files' \
+        '--output-mime-type=[MIME type of the output image (e.g. image/jpeg, image/png)]:MIME type:(image/jpeg image/png)' \
+        '--previous-interaction-id=[Continue from an earlier interaction, editing or upscaling its image]:interaction ID: ' \
+        '(--out)--raw-response[Print the raw API response instead of writing the image to a file]' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '--search=[Ground with Google Search: web, image, or web,image]:search type: _gemini-api__comma_list search-type web image' \
+        '--stdin[Read prompt text from stdin to EOF instead of a JSON body (sent before the positional prompt, if any)]' \
+        '--task=[Specialized image task: upscale (no prompt) or svg_layering (layered SVG + preview)]:task:((upscale\:'"'"'enlarge the input image; takes no prompt'"'"' svg_layering\:'"'"'layered SVG plus a preview'"'"'))' \
+        '--thinking-level=[Thinking effort level (e.g. minimal, medium, high)]:thinking level:(minimal low medium high xhigh)' \
+        '*: : _gemini-api__text prompt'
+      ;;
+    'models get')
+      _arguments -s -S $global_opts \
+        '(-m --model 1)'{-m+,--model=}'[Model id, e.g. gemini-4-neon]:model: _gemini-api__models all' \
+        '(-m --model)1:model: _gemini-api__models all'
+      ;;
+    'models list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of models to return per page (default 1000, maximum 1000)]:number: ' \
+        '--page-token=[Page token from a previous models list call]:page token: '
+      ;;
+    music)
+      _arguments -s -S $global_opts \
+        '--auto-continue=-[Keep sending the request while the response asks to continue, and combine the responses]::boolean:(true false)' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-f --file --stdin)'{-f+,--file=}'[Read prompt text from a file (sent before the positional prompt, if any)]:file:_files' \
+        '--max-continuations=[Maximum number of responses to request when continuing automatically]:number: ' \
+        '(-m --model)'{-m+,--model=}'[Override the music model]:model: _gemini-api__models music' \
+        '(--raw-response)--out=[Write the audio to this file (or into this directory)]:output file or directory:_files' \
+        '(--out)--raw-response[Print the raw API response instead of writing the audio to a file]' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-f --file)--stdin[Read prompt text from stdin to EOF instead of a JSON body (sent before the positional prompt, if any)]' \
+        '*: : _gemini-api__text prompt'
+      ;;
+    transcribe)
+      _arguments -s -S $global_opts \
+        '--format=[Transcript format: md, text, json, srt (alias: captions)]:format:((md\:'"'"'Markdown (default)'"'"' text\:'"'"'plain text'"'"' json\:JSON srt\:'"'"'SubRip captions'"'"' captions\:'"'"'alias of srt'"'"'))' \
+        '*'{-i+,--input=}'[(required) Local path or files/<id> to transcribe]:local path or files/ID: _gemini-api__media audio-video' \
+        '--mime-type=[Override the detected MIME type (one input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model)'{-m+,--model=}'[Override model (default: gemini-transcribe-1)]:model: _gemini-api__models transcribe' \
+        '--no-speakers[Do not label speakers]' \
+        '--no-timestamps[Do not include timestamps (ignored for srt)]' \
+        '--out=[Output path (default: ./transcript-<unix-ms>-<random>.<ext>)]:output file or directory:_files'
+      ;;
+    'triggers delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Resource name of the trigger]:trigger ID: _gemini-api__ids triggers' \
+        '(-i --id)1:trigger ID: _gemini-api__ids triggers'
+      ;;
+    'triggers get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Resource name of the trigger]:trigger ID: _gemini-api__ids triggers' \
+        '(-i --id)1:trigger ID: _gemini-api__ids triggers'
+      ;;
+    'triggers list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '(-f --filter)'{-f+,--filter=}'[Filter expression (e.g., by state)]:filter: ' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[The maximum number of triggers to return per page]:number: ' \
+        '--page-token=[A page token from a previous call to list triggers]:page token: '
+      ;;
+    'triggers list-executions'|'triggers le')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '(-i --id 1)'{-i+,--id=}'[The trigger ID to list executions from]:trigger ID: _gemini-api__ids triggers' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[The maximum number of executions to return per page]:number: ' \
+        '--page-token=[A page token from a previous call to list trigger executions]:page token: ' \
+        '(-i --id)1:trigger ID: _gemini-api__ids triggers'
+      ;;
+    'triggers run')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Resource name of the trigger]:trigger ID: _gemini-api__ids triggers' \
+        '(-i --id)1:trigger ID: _gemini-api__ids triggers'
+      ;;
+    'triggers update')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--display-name=[The display name of the trigger]:display name: ' \
+        '(-i --id 1)'{-i+,--id=}'[Resource name of the trigger]:trigger ID: _gemini-api__ids triggers' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --status)'{-s+,--status=}'[The status of the trigger]:status:(active paused error)' \
+        '(-i --id)1:trigger ID: _gemini-api__ids triggers'
+      ;;
+    tts)
+      _arguments -s -S $global_opts \
+        '(-f --file --stdin)'{-f+,--file=}'[Read the input text from a file]:file:_files' \
+        '--language=[BCP-47 language code hint for the speech (e.g. en-US)]:BCP-47 language code (e.g. en-US): ' \
+        '(-m --model)'{-m+,--model=}'[Override model (default: gemini-3.8-flash-tts)]:model: _gemini-api__models tts' \
+        '(-v --voice --voice-prompt)--multi-speaker=[Speaker→voice map for two-speaker scripts, e.g. "Alice=Kore,Bob=Puck"]:speakers: _gemini-api__speakers' \
+        '--out=[Output file or directory]:output file or directory:_files' \
+        '(-f --file)--stdin[Read the input text from stdin]' \
+        '--style=[Delivery style or acting direction (e.g. "whispered urgently")]:style: ' \
+        '(-v --voice --voice-prompt --multi-speaker)'{-v+,--voice=}'[Voice name or custom voice_<id> for single-speaker audio (e.g. Kore, Puck, Zephyr, voice_abc123)]:voice: _gemini-api__voices' \
+        '(-v --voice --multi-speaker)--voice-prompt=[Design and store a new custom voice_<id> from a description]:voice prompt: ' \
+        '*: : _gemini-api__text text'
+      ;;
+    video)
+      _arguments -s -S $global_opts \
+        '--aspect-ratio=[Aspect ratio of the output video (e.g. 16:9, 9:16)]:aspect ratio:(16\:9 9\:16)' \
+        '(--resume)--async[Return the operation handle without waiting for a terminal response]' \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '*'{-i+,--input=}'[Local path, files/<id>, or YouTube URL to include as input]:local path, files/ID or YouTube URL: _gemini-api__media' \
+        '--mime-type=[Override the detected MIME type (one --input only)]:MIME type: _gemini-api__mime_types' \
+        '(-m --model)'{-m+,--model=}'[Override the video model]:model: _gemini-api__models video' \
+        '(--raw-response)--out=[Write the video to this file (or into this directory)]:output file or directory:_files' \
+        '--poll-interval=[Override the initial polling interval (positive Go duration, for example 500ms or 2s)]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--poll-timeout=[Override the overall polling deadline (positive Go duration, at least the effective poll interval)]:duration (e.g. 500ms, 30s, 5m): ' \
+        '--previous-interaction-id=[Continue from an earlier interaction, extending or editing the video it produced]:interaction ID: ' \
+        '(--out)--raw-response[Print the raw API response instead of writing the video to a file]' \
+        '--resolution=[Resolution of the output video (defaults to 720p) (e.g. 360p, 720p, 1080p, 4k)]:resolution:(360p 720p 1080p 4k)' \
+        '(--async)--resume=[Resume polling an existing operation by ID instead of creating one]:operation ID: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '--stdin[Read prompt text from stdin to EOF instead of a JSON body (sent before the positional prompt, if any)]' \
+        '*: : _gemini-api__text prompt'
+      ;;
+    'voices create')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --store)-s[Persist the voice on the server and return a reusable voice_<id>]' \
+        '(-s --store)--store=-[Persist the voice on the server and return a reusable voice_<id>]::boolean:(true false)' \
+        '(-v --voice)'{-v+,--voice=}'[(required) A custom ("prompted" or "replicated") or prebuilt voice resource]:JSON object with type prompted, replicated or prebuilt: '
+      ;;
+    'voices delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Voice to delete, as voices/<id> or a bare id]:voice: _gemini-api__ids custom-voices' \
+        '(-i --id)1:voice: _gemini-api__ids custom-voices'
+      ;;
+    'voices get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[Voice to get, as voices/<id> or a bare id]:voice: _gemini-api__ids custom-voices' \
+        '(-i --id)1:voice: _gemini-api__ids custom-voices'
+      ;;
+    'voices list')
+      _arguments -s -S $global_opts \
+        '--accent=[Filter by accent (e.g. American, British)]:JSON array, e.g. ["American"]: ' \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '(-c --contexts)'{-c+,--contexts=}'[Filter by intended usage context (e.g. News, Audiobook)]:JSON array, e.g. ["Audiobook"]: ' \
+        '(-g --gender)'{-g+,--gender=}'[Filter by gender presentation (e.g. female, male, neutral)]:gender: _gemini-api__json_list gender female male neutral' \
+        '(-l --language-code)'{-l+,--language-code=}'[Filter by BCP-47 language code (e.g. en-US)]:JSON array, e.g. ["en-US"]: ' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[Maximum number of voices to return per page (default 50, maximum 1000)]:number: ' \
+        '--page-token=[Page token from a previous voices list call]:page token: ' \
+        '--persona=[Filter by vocal persona (e.g. Warm, Narrator)]:JSON array, e.g. ["Narrator"]: ' \
+        '--pitch=[Filter by vocal pitch (low, medium, high)]:pitch: _gemini-api__json_list pitch low medium high' \
+        '(-r --region-code)'{-r+,--region-code=}'[Filter by region code (e.g. US, GB)]:JSON array, e.g. ["US"]: ' \
+        '(-s --search)'{-s+,--search=}'[Free-text substring search across display_name and description]:search: ' \
+        '(-t --type)'{-t+,--type=}'[Filter by voice type (prebuilt, prompted, replicated)]:voice type: _gemini-api__json_list voice-type prebuilt prompted replicated'
+      ;;
+    'webhooks create')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-n --name)'{-n+,--name=}'[The user-provided name of the webhook]:name: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-s --subscribed-events)'{-s+,--subscribed-events=}'[(required) The events that the webhook is subscribed to]:event: _gemini-api__json_list event batch.succeeded batch.expired batch.failed interaction.requires_action interaction.completed interaction.failed video.generated' \
+        '(-u --uri)'{-u+,--uri=}'[(required) The URI to which webhook events will be sent]:webhook URL:_urls'
+      ;;
+    'webhooks delete')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The ID of the webhook to delete]:webhook ID: _gemini-api__ids webhooks' \
+        '(-i --id)1:webhook ID: _gemini-api__ids webhooks'
+      ;;
+    'webhooks get')
+      _arguments -s -S $global_opts \
+        '(-i --id 1)'{-i+,--id=}'[The ID of the webhook to retrieve]:webhook ID: _gemini-api__ids webhooks' \
+        '(-i --id)1:webhook ID: _gemini-api__ids webhooks'
+      ;;
+    'webhooks list')
+      _arguments -s -S $global_opts \
+        '(-a --all)'{-a,--all}'[Automatically paginate and fetch all results (streams NDJSON for JSON output)]' \
+        '--max-pages=[Maximum number of pages to fetch when using --all (0 = no limit)]:number: ' \
+        '--page-size=[The maximum number of webhooks to return]:number: ' \
+        '--page-token=[A page token, received from a previous call to list webhooks]:page token: '
+      ;;
+    'webhooks ping')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-i --id 1)'{-i+,--id=}'[The ID of the webhook to ping]:webhook ID: _gemini-api__ids webhooks' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-i --id)1:webhook ID: _gemini-api__ids webhooks'
+      ;;
+    'webhooks rotate-signing-secret'|'webhooks rss')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-i --id 1)'{-i+,--id=}'[The ID of the webhook for which to generate a signing secret]:webhook ID: _gemini-api__ids webhooks' \
+        '(-r --revocation-behavior)'{-r+,--revocation-behavior=}'[The revocation behavior for previous signing secrets]:revocation behavior:(revoke_previous_secrets_after_h24 revoke_previous_secrets_immediately)' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '(-i --id)1:webhook ID: _gemini-api__ids webhooks'
+      ;;
+    'webhooks update')
+      _arguments -s -S $global_opts \
+        '--body=[Request body as JSON, instead of or merged with the other flags]:request body: _gemini-api__body' \
+        '(-i --id 1)'{-i+,--id=}'[The ID of the webhook to update]:webhook ID: _gemini-api__ids webhooks' \
+        '(-n --name)'{-n+,--name=}'[The user-provided name of the webhook]:name: ' \
+        '--schema[Print the exact JSON Schema of the request body and exit]' \
+        '--state=[The state of the webhook]:state:(enabled disabled disabled_due_to_failed_deliveries)' \
+        '--subscribed-events=[The events that the webhook is subscribed to]:event: _gemini-api__json_list event batch.succeeded batch.expired batch.failed interaction.requires_action interaction.completed interaction.failed video.generated' \
+        '--update-mask=[Optional list of fields to update]:fields: _gemini-api__comma_list field name state subscribed_events uri' \
+        '--uri=[The URI to which webhook events will be sent]:webhook URL:_urls' \
+        '(-i --id)1:webhook ID: _gemini-api__ids webhooks'
+      ;;
+    'completion bash')
+      _arguments -s -S $global_opts \
+        '--no-descriptions[Disable completion descriptions]'
+      ;;
+    'completion fish')
+      _arguments -s -S $global_opts \
+        '--no-descriptions[Disable completion descriptions]'
+      ;;
+    'completion powershell')
+      _arguments -s -S $global_opts \
+        '--no-descriptions[Disable completion descriptions]'
+      ;;
+    'completion zsh')
+      _arguments -s -S $global_opts \
+        '--no-descriptions[Disable completion descriptions]'
+      ;;
+    help)
+      _arguments -s -S $global_opts \
+        '*: : _gemini-api__help'
+      ;;
+    install-skill)
+      _arguments -s -S $global_opts \
+        '*--agent=[Agent to install for, or "all"]:agent: _gemini-api__skill_agents' \
+        '--global[Install into your home directory, for every project]'
+      ;;
+    *)
+      _arguments -s -S $global_opts
+      ;;
+  esac
+}
+
+# A command with subcommands. The argument is its path.
+(( $+functions[_gemini-api__group] )) ||
+_gemini-api__group() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+  local command_path=$1
+
+  # `(-)` stops option parsing at the command word. Without it a global flag
+  # typed after the command is taken as this level's, and the command's own
+  # options vanish.
+  _arguments -C -s -S $global_opts \
+    '(-)1: :->command' \
+    '(-)*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _gemini-api__commands "$command_path" && ret=0
+      ;;
+    args)
+      command_path+=" $words[1]"
+      curcontext="${curcontext%:*:*}:gemini-api-${command_path// /-}:"
+      case $command_path in
+        'agent templates'|'environments files')
+          _gemini-api__group "$command_path" && ret=0
+          ;;
+        *)
+          _gemini-api__leaf "$command_path" && ret=0
+          ;;
+      esac
+      ;;
+  esac
+  return ret
+}
+
+function _gemini-api() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  # Every command accepts these.
+  local -a global_opts
+  global_opts=(
+    '--access-token=[OAuth access token sent as a bearer Authorization header]:access token: '
+    '--agent-mode[Enable structured errors and default TOON output for AI coding agents]'
+    '--api-key=[Gemini API key sent as x-goog-api-key]:api key: '
+    '--api-revision=[Interactions API revision to request (env: GEMINI_API_REVISION)]:api revision: '
+    '--api-version=[Which version of the API to use (env: GEMINI_API_VERSION)]:API version (default v1beta): '
+    '--color=[Control colored output: auto (color when output is a TTY), always, or never]:when:(auto always never)'
+    '(-d --debug)'{-d,--debug}'[Log request and response diagnostics to stderr]'
+    '--dry-run[Preview API requests without sending them (no network, no OS keychain)]'
+    '*'{-H+,--header=}'[Set a custom HTTP request header (format: "Key: Value")]:header (Key\: Value): '
+    '(- : *)'{-h,--help}'[Show help]'
+    '--include-headers[Include HTTP response headers in the output]'
+    '(--no-interactive)--interactive[Prompt for missing inputs and open guided configure/auth forms (forms fall back to line prompts on stdin...]'
+    '(-q --jq)'{-q+,--jq=}'[Filter and transform output using a jq expression (e.g., '"'"'.name'"'"', '"'"'.items\[\] | .id'"'"')]:jq expression: '
+    '(--interactive)--no-interactive[Disable all interactive features (auto-prompting, explorer auto-launch, TUI forms)]'
+    '--no-keyring[Never read or write the OS keychain]'
+    '--no-retries[(hidden) Disable automatic retries (default: retries enabled with exponential backoff)]'
+    '(-o --output-format)'{-o+,--output-format=}'[Specify the output format]:output format:(pretty json yaml table toon)'
+    '--raw-output=-[Write --jq string results as raw text instead of JSON strings (like jq -r)]::boolean:(true false)'
+    '--retry-config=[(hidden) Full retry config as JSON]:JSON object (keys strategy, backoff, maxRetries, retryConnectionErrors): '
+    '--retry-connection-errors[(hidden) Retry on connection errors (EOF, reset, etc.)]'
+    '--retry-max-elapsed-time=[(hidden) Maximum total time for retries (e.g., 30s, 5m)]:duration (e.g. 30s, 5m): '
+    '--server-url=[Override the default server URL]:server URL:_urls'
+    '--timeout=[HTTP request timeout (e.g., 30s, 5m, 100ms)]:duration (e.g. 30s, 5m, 100ms): '
+    '--usage[Print the CLI Usage schema in KDL format]'
+    '--user-project=[Quota project header to send with Google GenAI API requests (env: GEMINI_USER_PROJECT)]:Google Cloud project ID: '
+  )
+
+  _arguments -C -s -S $global_opts \
+    '(- : *)--help-global[Print global flags shared by every command]' \
+    '(- : *)'{-v,--version}'[(hidden) Print the CLI version]' \
+    '(-)1: :->command' \
+    '(-)*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _gemini-api__commands '' && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:gemini-api-$words[1]:"
+      case $words[1] in
+        agent|auth|credentials|environments|files|models|triggers|voices|webhooks|completion)
+          _gemini-api__group $words[1] && ret=0
+          ;;
+        *)
+          _gemini-api__leaf $words[1] && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+_gemini-api "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
