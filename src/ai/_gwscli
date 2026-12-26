@@ -1,0 +1,1545 @@
+#compdef gwscli
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+#
+# https://developers.google.com/workspace/guides/workspace-cli
+#
+# gwscli 1.0.24.1047115588 (Homebrew cask gwscli; no public source)
+# Tool commands as served on 2026-12-26.
+#
+# The binary holds only the utility commands. It builds the service commands
+# (calendar, chat, docs, drive, gmail, people, sheets, slides, tasks) at run
+# time from the tools/list reply of Google's MCP servers, so they can change
+# without a new gwscli version. This file is a snapshot of them: flags come
+# from `gwscli SERVICE TOOL --help`, and enum values, which help mostly leaves
+# out, from the same tools/list replies. A tool newer than the snapshot still
+# completes the flags every tool has.
+#
+# Values the servers do not declare as enums are transcribed by hand from the
+# flag and tool descriptions (roles, sort orders, visibility, system labels).
+# --exportMimeType lists the formats at
+# https://developers.google.com/workspace/drive/api/guides/ref-export-formats
+# and the upload types are a selection of common ones; other values work too.
+#
+# Nothing here runs gwscli. Its `__complete` endpoint costs a network round
+# trip per call and returns no tool flags.
+#
+# Items marked "(hidden)" or "(hidden alias for ...)" are accepted but absent
+# from `--help`:
+#   drive create_file             --uploadChunkSize, --file-path
+#   drive upload_file_revision    --uploadChunkSize, --file-path, --mimeType
+#   drive download_file_content   --output, --destination, --destination-path
+# --uploadChunkSize is the binary's only MarkHidden call. The others are
+# spellings that a flag name normalizer maps to --filePath, --contentMimeType
+# and --destinationPath. (`drive create_file --mimeType` is documented, as
+# deprecated.) They were read from every command and flag registration in the
+# binary and confirmed with `gwscli PATH --FLAG=ZZ --zz-definitely-not`, which
+# fails in flag parsing. The sentinel alone was rejected on every path. Names
+# were not swept across all paths, since each probe queries Google's servers.
+#
+# Deliberately not completed:
+#   __complete, __completeNoDesc  cobra's completion endpoint
+#   *_UNSPECIFIED enum values     the same as leaving the flag out
+# `completion` and `--version` do not exist in this build.
+#
+# `auth login` takes either one SERVICE TOOL pair, or any number of targets
+# that are each a service or a quoted "SERVICE TOOL".
+#
+# -----------------------------------------------------------------------------
+
+(( $+functions[_gwscli__services] )) ||
+_gwscli__services() {
+  local -a services
+  services=(
+    'calendar:Schedule meetings, check availability, and manage events'
+    'chat:Send messages, read conversations, and manage Chat spaces'
+    'docs:Read and edit Google Docs documents'
+    'drive:Search, upload, download, and organize Drive files'
+    'gmail:Search emails, read threads, manage labels, and create drafts'
+    'people:Search directory profiles and view personal contacts'
+    'sheets:Read, write, format, and analyze Sheets data'
+    'slides:Read and edit Slides presentations'
+    'tasks:Create, read, and manage Google Tasks and task lists'
+  )
+  _describe -t services 'service' services "$@"
+}
+
+# Subcommands of one group. Returns 1 for a command that has none.
+(( $+functions[_gwscli__commands] )) ||
+_gwscli__commands() {
+  local -a cmds
+  case $1 in
+    root)
+      cmds=(
+        'auth:Sign in, sign out, and manage authentication'
+        'commands:List service commands with their read/write annotations as JSON'
+        'logging:Manage telemetry and usage logging'
+        'privacy:Print the Privacy Policy URL'
+        'skills:Discover and manage agent skills'
+        'terms:Print the Terms of Service URL'
+        'version:Print the version'
+        'help:Help about any command'
+      )
+      _gwscli__services
+      ;;
+    auth)
+      cmds=(
+        'login:Authenticate with Google Workspace'
+        'logout:Log out and revoke tokens'
+        'refresh:Refresh OAuth token for Google Workspace'
+        'reset:Reset authentication and remove custom OAuth client credentials'
+        'setup:Configure custom OAuth client credentials'
+        'status:Check the current authentication status'
+      )
+      ;;
+    logging)
+      cmds=(
+        'on:Enable telemetry and usage logging'
+        'enable:alias of on'
+        'off:Disable telemetry and usage logging'
+        'disable:alias of off'
+        'status:Check current telemetry logging status'
+      )
+      ;;
+    skills)
+      cmds=(
+        'install:Install agent skills to a directory'
+        'list:List agent skills'
+      )
+      ;;
+    calendar)
+      cmds=(
+        'create_event:Creates an event on the given calendar'
+        'delete_event:Deletes an event on the given calendar'
+        'get_event:Returns a single event on the given calendar'
+        'list_calendars:Returns the calendars this user owns or has subscribed to'
+        'list_events:Returns events on the given calendar matching all specified constraints'
+        'respond_to_event:Responds to an event on a calendar'
+        'search_events:Searches events on the user'"'"'s primary calendar using semantic search'
+        'suggest_time:Suggests time periods across one or more calendars'
+        'update_event:Updates an event on the given calendar'
+      )
+      ;;
+    chat)
+      cmds=(
+        'add_membership:Adds a human user or Google Group member to a Google Chat conversation'
+        'add_reaction:Adds a reaction to a Google Chat message'
+        'create_conversation:Creates a Google Chat conversation (named space, direct message (DM), or group chat) with optional space...'
+        'get_notification_settings:Retrieves space notification preferences and mute state for a conversation (Google Chat space, group chat, or...'
+        'list_memberships:Lists memberships in a Google Chat conversation'
+        'list_messages:Retrieves messages from a specified Google Chat conversation (Space, direct message (DM) or group DM) in...'
+        'mark_as_read:Marks Google Chat conversations and threads as read for the calling user'
+        'mark_as_unread:Marks a Google Chat conversation or thread as unread for the calling user'
+        'remove_membership:Removes a human user or Chat app membership from a Google Chat conversation, or leaves the conversation as...'
+        'search_conversations:Searches for Google Chat conversations to find conversation IDs'
+        'search_messages:Searches for Google Chat messages using keywords and filters returning them in Markdown format'
+        'send_message:Sends a Google Chat message to a conversation with Markdown formatting and optional citations'
+        'update_membership:Updates a user'"'"'s membership role in a Google Chat conversation'
+        'update_notification_settings:Updates space notification preferences and mute state for a conversation (Google Chat space, group chat, or...'
+      )
+      ;;
+    docs)
+      cmds=(
+        'read_doc:Retrieves a JSON representation of the Google Doc given its document ID'
+        'update_doc:Updates a document using batch update requests'
+      )
+      ;;
+    drive)
+      cmds=(
+        'add_comment_reply:Reply to a comment thread in a Google Drive file'
+        'copy_file:Copy an existing File in Google Drive'
+        'create_file:Create or upload a File to Google Drive'
+        'download_file_content:Download the content of a Drive file as a base64 encoded string'
+        'get_file_metadata:Find general metadata about a user'"'"'s Drive file'
+        'get_file_permissions:List the permissions of a Drive File'
+        'get_shared_drive_metadata:Find general metadata about a user'"'"'s shared drive'
+        'list_file_revisions:List the revisions of a Google Drive file'
+        'list_recent_files:Find recent files for a user specified a sort order'
+        'list_shared_drives:Search for shared drives using a structured query (syntax: query_term operator values)'
+        'read_file_content:Fetch a natural language representation of a known Drive file, and if specified, its comments'
+        'request_access:Request access to a Google Drive file'
+        'resolve_comment_thread:Resolve or re-open a comment thread in a Google Drive file'
+        'search_files:Search for Drive files using a structured query (query_term operator values)'
+        'share_file:Share a Google Drive file with a user, group, Google Chat space, or anyone with the link'
+        'trash_file:Moves a Google Drive file to the user'"'"'s trash'
+        'update_file:Update the metadata of, or lock/unlock, a Google Drive file'
+        'upload_file_revision:Upload a new content revision for an existing blob file in Google Drive'
+      )
+      ;;
+    gmail)
+      cmds=(
+        'apply_sensitive_message_label:Prefer trash_message or mark_message_spam instead'
+        'apply_sensitive_thread_label:Prefer trash_thread or mark_thread_spam instead'
+        'create_draft:Creates a new draft email'
+        'create_filter:Creates a new email filter and routing rule'
+        'create_label:Creates a new label'
+        'forward:Forwards a specific email message'
+        'get_draft:Retrieves a specific draft email by ID, including its viewUrl for viewing and editing in the Gmail Web UI'
+        'get_message:Retrieves a single email message in Gmail by messageId, including viewUrl, body content, and attachment...'
+        'get_thread:Retrieves an email thread, including its viewUrl and its messages (each with its own viewUrl)'
+        'label_message:Adds one or more labels to a specific message'
+        'label_thread:Adds labels to an entire thread'
+        'list_drafts:Lists draft emails, optionally filtered by a query string'
+        'list_filters:Lists the user-defined email filters and routing rules'
+        'list_labels:Lists all labels available'
+        'mark_message_spam:Marks a specific message as Spam'
+        'mark_thread_spam:Marks an entire thread as Spam'
+        'reply:Replies to a specific email message'
+        'search_threads:Searches and lists email threads in Gmail with search query and pagination (pageSize 1-50, default 20...'
+        'send_message:Sends a new email message immediately'
+        'trash_message:Moves a specific message to the Trash (soft delete)'
+        'trash_thread:Moves an entire thread to the Trash (soft delete)'
+        'unlabel_message:Removes one or more labels from a specific message'
+        'unlabel_thread:Removes labels from an entire thread'
+        'unmark_message_spam:Unmarks a specific message as Spam'
+        'unmark_thread_spam:Unmarks an entire thread as Spam'
+        'untrash_message:Removes a specific message from the Trash'
+        'untrash_thread:Removes an entire thread from the Trash'
+        'update_draft:Updates an existing draft email'
+        'update_label:Modifies an existing label'"'"'s name, color, and visibility settings'
+        'update_message_labels:Atomically adds and/or removes labels from a specific message'
+      )
+      ;;
+    people)
+      cmds=(
+        'get_user_profile:Get profile info about yourself (name and email)'
+        'search_contacts:Search user'"'"'s contacts'
+        'search_directory_people:Search for people within your organization'"'"'s Google Workspace directory'
+      )
+      ;;
+    sheets)
+      cmds=(
+        'append_values:Appends values to a spreadsheet'
+        'batch_clear_values:Clears one or more ranges of values from a spreadsheet'
+        'copy_sheet_to_another_spreadsheet:Copies a single sheet from a spreadsheet to another spreadsheet'
+        'get_spreadsheet:Returns the spreadsheet content for the given spreadsheet'
+        'get_values:Returns a range of values from a spreadsheet'
+        'insert_dimension:Inserts rows or columns in a sheet at a particular index'
+        'update_formulas:Sets formulas in a range of a spreadsheet'
+        'update_spreadsheet:Applies one or more updates to the spreadsheet'
+        'update_values:Sets values in a range of a spreadsheet'
+      )
+      ;;
+    slides)
+      cmds=(
+        'read_presentation:Read a JSON representation of a Google Slides presentation'
+        'read_slide_page:Read a JSON representation of a single slide/page from a Google Slides presentation'
+        'read_slide_page_thumbnail:Reads a thumbnail representation of a single slide page in a presentation, returning the thumbnail image URL...'
+        'update_presentation:Updates a presentation with set of batchUpdate requests'
+      )
+      ;;
+    tasks)
+      cmds=(
+        'complete_task:Marks a task as completed'
+        'create_task:Creates a new task in a list'
+        'create_task_list:Creates a new task list with the given title'
+        'delete_task:Deletes an existing task'
+        'get_task:Returns a single task by its ID'
+        'list_task_lists:Returns the task lists of the authenticated user'
+        'list_tasks:Returns the user'"'"'s tasks (to-dos and reminders)'
+        'move_task:Moves a task to another position in its task list, or to another task list'
+        'uncomplete_task:Marks a completed task as uncompleted'
+        'undelete_task:Restores a deleted task'
+        'update_task:Updates an existing task'
+        'update_task_list:Renames an existing task list'
+      )
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+  _describe -t commands "${1/root/gwscli} command" cmds
+}
+
+(( $+functions[_gwscli__values] )) ||
+_gwscli__values() {
+  local -a values
+  case $1 in
+    availability)
+      values=(
+        'AVAILABILITY_BUSY:Blocks time on calendar'
+        'AVAILABILITY_FREE:Does not block time'
+      )
+      ;;
+    colorPreset)
+      values=(
+        'LABEL_COLOR_PRESET_BLACK:Black label color tile (#000000 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_DARK_GRAY:Dark Gray label color tile (#434343 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_GRAY:Gray label color tile (#666666 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_LIGHT_GRAY:Light Gray label color tile (#cccccc background with #000000 text)'
+        'LABEL_COLOR_PRESET_WHITE:White label color tile (#ffffff background with #000000 text)'
+        'LABEL_COLOR_PRESET_RED:Red label color tile (#fb4c2f background with #ffffff text)'
+        'LABEL_COLOR_PRESET_ORANGE:Orange label color tile (#ffad47 background with #000000 text)'
+        'LABEL_COLOR_PRESET_YELLOW:Yellow label color tile (#fad165 background with #000000 text)'
+        'LABEL_COLOR_PRESET_GREEN:Green label color tile (#16a765 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_MINT:Mint label color tile (#43d692 background with #000000 text)'
+        'LABEL_COLOR_PRESET_TEAL:Teal label color tile (#2da2bb background with #ffffff text)'
+        'LABEL_COLOR_PRESET_BLUE:Blue label color tile (#4a86e8 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_PURPLE:Purple label color tile (#a479e2 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_PINK:Pink label color tile (#f691b2 background with #000000 text)'
+        'LABEL_COLOR_PRESET_DARK_RED:Dark Red label color tile (#822111 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_DARK_ORANGE:Dark Orange label color tile (#a46a21 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_DARK_GREEN:Dark Green label color tile (#076239 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_DARK_BLUE:Dark Blue label color tile (#1c4587 background with #ffffff text)'
+        'LABEL_COLOR_PRESET_DARK_PURPLE:Dark Purple label color tile (#41236d background with #ffffff text)'
+        'LABEL_COLOR_PRESET_DARK_PINK:Dark Pink label color tile (#83334c background with #ffffff text)'
+        'LABEL_COLOR_PRESET_BROWN:Brown label color tile (#7a4706 background with #ffffff text)'
+      )
+      ;;
+    contentMimeType)
+      values=(
+        'application/vnd.google-apps.folder:Drive folder'
+        'application/vnd.google-apps.document:Google Docs document'
+        'application/vnd.google-apps.spreadsheet:Google Sheets spreadsheet'
+        'application/vnd.google-apps.presentation:Google Slides presentation'
+        'application/vnd.google-apps.form:Google Forms form'
+        'text/plain:plain text'
+        'text/markdown:Markdown'
+        'text/html:HTML'
+        'text/csv:CSV'
+        'application/json:JSON'
+        'application/pdf:PDF'
+        'application/zip:ZIP archive'
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document:docx'
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:xlsx'
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation:pptx'
+        'image/jpeg:JPEG'
+        'image/png:PNG'
+        'image/svg+xml:SVG'
+        'video/mp4:MP4'
+      )
+      ;;
+    dimension)
+      values=(
+        'COLUMNS:Operates on the columns of a sheet'
+        'ROWS:Operates on the rows of a sheet'
+      )
+      ;;
+    drive-list_recent_files-orderBy)
+      values=(
+        'recency:most recent of the date-time fields (default)'
+        'lastModified:last modified by anyone'
+        'lastModifiedByMe:last modified by you'
+      )
+      ;;
+    drive-request_access-role)
+      values=(
+        'writer'
+        'commenter'
+        'reader'
+      )
+      ;;
+    drive-search_files-orderBy)
+      values=(
+        'modifiedTime desc:most recently modified first'
+        'modifiedTime asc:least recently modified first'
+        'viewedByMeTime desc:most recently viewed first'
+        'viewedByMeTime asc:least recently viewed first'
+      )
+      ;;
+    drive-share_file-role)
+      values=(
+        'organizer:shared drives only'
+        'fileOrganizer:shared drives and folders in shared drives'
+        'writer'
+        'commenter'
+        'reader'
+      )
+      ;;
+    drive-upload_file_revision-contentMimeType)
+      values=(
+        'text/plain:plain text'
+        'text/markdown:Markdown'
+        'text/html:HTML'
+        'text/csv:CSV'
+        'application/json:JSON'
+        'application/pdf:PDF'
+        'application/zip:ZIP archive'
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document:docx'
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:xlsx'
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation:pptx'
+        'image/jpeg:JPEG'
+        'image/png:PNG'
+        'image/svg+xml:SVG'
+        'video/mp4:MP4'
+      )
+      ;;
+    eventType)
+      values=(
+        'DEFAULT:Regular event'
+        'OUT_OF_OFFICE:Out-of-office event'
+        'FOCUS_TIME:Focus-time event'
+        'WORKING_LOCATION:Working location event'
+        'BIRTHDAY:Special all-day event with an annual recurrence'
+        'FROM_GMAIL:Event from Gmail'
+      )
+      ;;
+    exportMimeType)
+      values=(
+        'text/plain:plain text'
+        'text/markdown:Markdown'
+        'text/html:HTML'
+        'text/csv:CSV, first sheet only'
+        'text/tab-separated-values:TSV, first sheet only'
+        'application/pdf:PDF'
+        'application/rtf:rich text'
+        'application/epub+zip:EPUB'
+        'application/zip:zipped HTML'
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document:docx'
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:xlsx'
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation:pptx'
+        'application/vnd.oasis.opendocument.text:odt'
+        'application/vnd.oasis.opendocument.spreadsheet:ods'
+        'application/vnd.oasis.opendocument.presentation:odp'
+        'application/vnd.google-apps.script+json:Apps Script JSON'
+        'image/jpeg:JPEG'
+        'image/png:PNG'
+        'image/svg+xml:SVG'
+        'video/mp4:MP4'
+      )
+      ;;
+    followState)
+      values=(
+        'FOLLOWED:The user follows the thread and receives notifications for new replies'
+        'NOT_FOLLOWED:The user does not follow the thread and does not receive notifications for new...'
+      )
+      ;;
+    gmail-get_thread-messageFormat)
+      values=(
+        'MINIMAL:Returns id, snippet, subject, sender, toRecipients, ccRecipients...'
+        'FULL_CONTENT:Returns all message fields (id, snippet, subject, sender, toRecipients...'
+        'METADATA_ONLY:Returns id, sender, toRecipients, ccRecipients, bccRecipients...'
+        'PLAIN_TEXT:Returns all information in MINIMAL plus plaintextBody, attachmentIds, and...'
+      )
+      ;;
+    gmail-search_threads-view)
+      values=(
+        'THREAD_VIEW_METADATA_ONLY:Returns id, sender, toRecipients, ccRecipients, bccRecipients...'
+        'THREAD_VIEW_MINIMAL:Returns id, snippet, subject, sender, toRecipients, ccRecipients...'
+        'THREAD_VIEW_IDS_ONLY:Returns only id on each Thread without fetching per-thread message metadata'
+        'THREAD_VIEW_SUMMARY:Returns THREAD_VIEW_MINIMAL fields with only the most recent message per thread...'
+      )
+      ;;
+    gmail-unlabel_message-labelIds)
+      values=(
+        'INBOX:system label'
+        'STARRED:system label'
+        'UNREAD:system label'
+        'IMPORTANT:system label'
+        'TRASH:system label'
+      )
+      ;;
+    labelIds)
+      values=(
+        'INBOX:system label'
+        'STARRED:system label'
+        'UNREAD:system label'
+        'IMPORTANT:system label'
+      )
+      ;;
+    labelListVisibility)
+      values=(
+        'LABEL_SHOW:Show the label in the label list'
+        'LABEL_SHOW_IF_UNREAD:Show the label if there are any unread messages with that label'
+        'LABEL_HIDE:Do not show the label in the label list'
+      )
+      ;;
+    labelOption)
+      values=(
+        'TRASH:Trash label'
+        'SPAM:Spam label'
+      )
+      ;;
+    membershipFilter)
+      values=(
+        'JOINED_ONLY:Returns only JOINED memberships'
+        'JOINED_AND_INVITED:Returns JOINED and INVITED memberships'
+      )
+      ;;
+    messageFormat)
+      values=(
+        'MINIMAL:Returns id, snippet, subject, sender, toRecipients, ccRecipients...'
+        'FULL_CONTENT:Returns all populated fields for the message or draft (id, snippet, subject...'
+        'METADATA_ONLY:Returns id, sender, toRecipients, ccRecipients, bccRecipients, date, labelIds...'
+        'PLAIN_TEXT:Returns all information in MINIMAL plus plaintextBody (and attachmentIds and...'
+        'RAW:Returns the raw MIME message content'
+      )
+      ;;
+    messageListVisibility)
+      values=(
+        'SHOW:Show the label in the message list'
+        'HIDE:Do not show the label in the message list'
+      )
+      ;;
+    muteSetting)
+      values=(
+        'UNMUTED:The conversation is unmuted'
+        'MUTED:The conversation is muted'
+      )
+      ;;
+    notificationLevel)
+      values=(
+        'NONE:No notifications'
+        'EXTERNAL_ONLY:Notifications are sent to non-Google Calendar guests only, so their copies stay...'
+        'ALL:All attendees'
+      )
+      ;;
+    notificationSetting)
+      values=(
+        'ALL:The user receives notifications for all messages in the conversation'
+        'MAIN_CONVERSATIONS:The user receives notifications for main conversations only'
+        'FOR_YOU:The user receives notifications for mentions, @all, and followed threads'
+        'OFF:The user receives no notifications for messages in the conversation'
+      )
+      ;;
+    operation)
+      values=(
+        'RESOLVE'
+        'REOPEN'
+      )
+      ;;
+    orderBy)
+      values=(
+        'default:unspecified, but deterministic'
+        'startTime:start time ascending'
+        'startTimeDesc:start time descending'
+        'lastModified:last modification time ascending'
+      )
+      ;;
+    permissionId)
+      values=(
+        'anyoneWithLink:public link sharing'
+      )
+      ;;
+    responseStatus)
+      values=(
+        'accepted'
+        'declined'
+        'tentative'
+      )
+      ;;
+    role)
+      values=(
+        'MEMBER:The user is a member of the space'
+        'MANAGER:A space owner'
+        'ASSISTANT_MANAGER:A space manager'
+      )
+      ;;
+    snippetVerbosity)
+      values=(
+        'BRIEF:Limits the returned snippet to about 1000 characters'
+        'MEDIUM:Limits the returned snippet to about 2500 characters'
+        'DETAILED:Limits the returned snippet to about 5000 characters'
+        'MAX_ALLOWED:The verbosity is greatly increased, limited by the overall response size'
+      )
+      ;;
+    sources)
+      values=(
+        'DOMAIN_PROFILE:Google Workspace domain profile'
+        'DOMAIN_CONTACT:Google Workspace domain shared contact'
+      )
+      ;;
+    suggestionsViewMode)
+      values=(
+        'DEFAULT_FOR_CURRENT_ACCESS:The suggestions view mode applied to the returned document depends on the...'
+        'SUGGESTIONS_INLINE:The returned document has suggestions inline'
+        'PREVIEW_SUGGESTIONS_ACCEPTED:The returned document is a preview with all suggested changes accepted'
+        'PREVIEW_WITHOUT_SUGGESTIONS:The returned document is a preview with all suggested changes rejected if there...'
+      )
+      ;;
+    taskListId)
+      values=(
+        '~default:your default task list'
+      )
+      ;;
+    view)
+      values=(
+        'DRAFT_VIEW_METADATA_ONLY:Returns metadata only (id, threadId, toRecipients, ccRecipients, bccRecipients...'
+        'DRAFT_VIEW_FULL:Returns full draft content, including subject and plaintextBody in addition to...'
+      )
+      ;;
+    visibility)
+      values=(
+        'default:the calendar default visibility'
+        'public:details are visible to all readers of the calendar'
+        'private:only attendees may view details'
+      )
+      ;;
+  esac
+  _describe -t values 'value' values
+}
+
+# Targets of `auth login`; words[1] is `login`.
+(( $+functions[_gwscli__login_targets] )) ||
+_gwscli__login_targets() {
+  local -a prior
+  local -i i
+  for (( i = 2; i < CURRENT; i++ )); do
+    case $words[i] in
+      --bundle|--oauth_token) (( i++ )) ;;
+      -*) ;;
+      *) prior+=( "${(Q)words[i]}" ) ;;
+    esac
+  done
+  # A quoted "SERVICE TOOL" target, once the service and the space are typed.
+  if compset -P '(#b)([a-z]##)(\\|) '; then
+    _gwscli__commands $match[1]
+    return
+  fi
+  # SERVICE TOOL as two words is accepted only when it is the whole list.
+  if (( $#prior == 2 )) && [[ $prior[2] == *_* && $prior[2] != *' '* ]]; then
+    _message 'no more arguments'
+    return 1
+  fi
+  _gwscli__services -F prior
+  if (( $#prior == 1 )) && [[ $prior[1] != *' '* ]]; then
+    _gwscli__commands $prior[1]
+  fi
+}
+
+(( $+functions[_gwscli__auth] )) ||
+_gwscli__auth() {
+  case $words[1] in
+    login)
+      _arguments -s -S $global_opts \
+        '--bundle=[Authorize a bundle of scopes]:bundle:((readonly\:"only the read-only scopes"))' \
+        '--print-scope-only[Print the evaluated OAuth scopes required for the command and exit]' \
+        '*: : _gwscli__login_targets'
+      ;;
+    setup)
+      _arguments -s -S $global_opts \
+        '--oauth_client_file=[(required) Path to downloaded OAuth 2.0 client JSON file]:client JSON file:_files -g "*.json(-.)"'
+      ;;
+    *)
+      _arguments -s -S $global_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__logging] )) ||
+_gwscli__logging() {
+  _arguments -s -S $global_opts
+}
+
+(( $+functions[_gwscli__skills] )) ||
+_gwscli__skills() {
+  case $words[1] in
+    install)
+      _arguments -s -S $global_opts \
+        '--dir=[(required) Target directory to install skills]:directory:_files -/' \
+        '--overwrite[Overwrite existing skills in the destination]'
+      ;;
+    *)
+      _arguments -s -S $global_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__calendar] )) ||
+_gwscli__calendar() {
+  case $words[1] in
+    create_event)
+      _arguments -s -S $tool_opts \
+        '--addGoogleMeetUrl=-[Create and add a Google Meet URL]::boolean:(true false)' \
+        '--allDay=-[Whether the event spans the entire day]::boolean:(true false)' \
+        '*--attachments=[File attachments]:attachments (JSON object; keys fileUrl, title): ' \
+        '*--attendeeEmails=[Deprecated: use attendees instead]:attendee emails: ' \
+        '*--attendees=[Attendees of the event]:attendees (JSON object; keys additionalGuests, comment, displayName, email, id, optionalAttendee, organizer, resource, responseStatus, self): ' \
+        '--availability=[Availability setting]:availability: _gwscli__values availability' \
+        '--calendarId=[ID of the calendar to create the event on]:calendar ID (email address, default is the primary calendar): ' \
+        '--colorId=[The color of the event]:color id: ' \
+        '--description=[Description]:description: ' \
+        '--endTime=[(required) End time (ISO 8601, for example 2026-04-30T11:00:00)]:time (ISO 8601, e.g. 2026-04-30T11\:00\:00): ' \
+        '--eventType=[Type of the event]:event type: _gwscli__values eventType' \
+        '--googleMeetUrl=[Specific Google Meet URL or meeting ID]:google meet url: ' \
+        '--guestPermissions=[Guest permissions]:guest permissions (JSON object; keys guestsCanInviteOthers, guestsCanModify, guestsCanSeeGuests): ' \
+        '--location=[Location]:location: ' \
+        '--notificationLevel=[Which email notification should be sent for this event update]:notification level: _gwscli__values notificationLevel' \
+        '*--overrideReminders=[Reminders override calendar defaults]:override reminders (JSON object; keys method, minutes): ' \
+        '*--recurrenceData=[Recurrence rules as RRULE, RDATE, or EXDATE strings (per RFC 5545)]:recurrence data: ' \
+        '--startTime=[(required) Start time (ISO 8601, for example 2026-04-30T10:00:00)]:time (ISO 8601, e.g. 2026-04-30T10\:00\:00): ' \
+        '--summary=[(required) Title]:summary: ' \
+        '--timeZone=[The time zone the event should be created in, as an IANA Time Zone Database name (for example...]:time zone:_time_zone' \
+        '--useDefaultReminders=-[Whether to use the default reminders for the event]::boolean:(true false)' \
+        '--visibility=[Visibility of the event]:visibility: _gwscli__values visibility' \
+        '--workingLocationProperties=[Working location properties (if eventType is WORKING_LOCATION)]:working location properties (JSON object; keys customLocationLabel, officeLocation, timeZone, type): '
+      ;;
+    delete_event)
+      _arguments -s -S $tool_opts \
+        '--calendarId=[ID of the calendar containing the event]:calendar ID (email address, default is the primary calendar): ' \
+        '--eventId=[(required) The ID of the event to delete]:event id: ' \
+        '--notificationLevel=[Which email notification should be sent for this event update]:notification level: _gwscli__values notificationLevel'
+      ;;
+    get_event)
+      _arguments -s -S $tool_opts \
+        '--calendarId=[ID of the calendar containing the event]:calendar ID (email address, default is the primary calendar): ' \
+        '--eventId=[(required) Event ID]:event id: '
+      ;;
+    list_calendars)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[Max results per page]:page size (number): ' \
+        '--pageToken=[Token specifying which result page to return]:page token: '
+      ;;
+    list_events)
+      _arguments -s -S $tool_opts \
+        '--calendarId=[ID of the calendar containing the events]:calendar ID (email address, default is the primary calendar): ' \
+        '--endTime=[The upper bound of a time range]:time (ISO 8601, e.g. 2026-04-30T11\:00\:00): ' \
+        '*--eventType=[The event types to return]:event type: _gwscli__values eventType' \
+        '*--eventTypeFilter=[Deprecated: use eventType instead]:event type filter: ' \
+        '--fullText=[Free-form case-insensitive search matching title, description, location, or attendees]:full text: ' \
+        '--orderBy=[The order in which events should be returned]:order by: _gwscli__values orderBy' \
+        '--pageSize=[Max events per page (default 100, max 250)]:page size (number): ' \
+        '--pageToken=[Next page token]:page token: ' \
+        '--startTime=[The lower bound of a time range]:time (ISO 8601, e.g. 2026-04-30T10\:00\:00): ' \
+        '--timeZone=[The time zone (IANA ID, for example Europe/Zurich) used to resolve timezone-less dates]:time zone:_time_zone'
+      ;;
+    respond_to_event)
+      _arguments -s -S $tool_opts \
+        '--calendarId=[ID of the calendar containing the event]:calendar ID (email address, default is the primary calendar): ' \
+        '--eventId=[(required) The ID of the event to respond to]:event id: ' \
+        '--notificationLevel=[Which email notification should be sent for this event update]:notification level: _gwscli__values notificationLevel' \
+        '--responseComment=[The user'"'"'s comment attached to the response]:response comment: ' \
+        '--responseStatus=[(required) The new user'"'"'s response status of the event]:response status: _gwscli__values responseStatus'
+      ;;
+    search_events)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[Maximum number of entries returned on one result page]:page size (number): ' \
+        '--pageToken=[Token specifying which result page to return]:page token: ' \
+        '--query=[(required) Non-empty query string to search for events (case-insensitive, max 10240 UTF-8 bytes)]:query: '
+      ;;
+    suggest_time)
+      _arguments -s -S $tool_opts \
+        '*--attendeeEmails=[(required) Attendee emails to find free time for]:attendee emails: ' \
+        '--durationMinutes=[Min duration of free slot in minutes]:duration minutes (number): ' \
+        '--endTime=[(required) Query interval end (ISO 8601)]:time (ISO 8601, e.g. 2026-04-30T11\:00\:00): ' \
+        '--preferences=[Preferences to find suggested time]:preferences (JSON object; keys endHour, excludeWeekends, pageSize, startHour): ' \
+        '--startTime=[(required) Query interval start (ISO 8601)]:time (ISO 8601, e.g. 2026-04-30T10\:00\:00): ' \
+        '--timeZone=[The time zone the search times should be interpreted in (IANA ID, for example Europe/Zurich)]:time zone:_time_zone'
+      ;;
+    update_event)
+      _arguments -s -S $tool_opts \
+        '--addGoogleMeetUrl=-[If true, creates or updates a Google Meet URL for the event]::boolean:(true false)' \
+        '*--addedAttachments=[File attachments to add to the event]:added attachments (JSON object; keys fileUrl, title): ' \
+        '*--addedAttendeeEmails=[Deprecated: use addedAttendees instead]:added attendee emails: ' \
+        '*--addedAttendees=[Attendees to add to the event]:added attendees (JSON object; keys additionalGuests, comment, displayName, email, id, optionalAttendee, organizer, resource, responseStatus, self): ' \
+        '--allDay=-[Changes the event to all-day]::boolean:(true false)' \
+        '--availability=[Whether the event blocks time on the calendar]:availability: _gwscli__values availability' \
+        '--calendarId=[ID of the calendar containing the event]:calendar ID (email address, default is the primary calendar): ' \
+        '--colorId=[New color of the event]:color id: ' \
+        '--description=[New description]:description: ' \
+        '--endTime=[New end time (ISO 8601)]:time (ISO 8601, e.g. 2026-04-30T11\:00\:00): ' \
+        '--eventId=[(required) Event ID]:event id: ' \
+        '--googleMeetUrl=[Allows attaching an existing Google Meet URL or meeting ID to the event]:google meet url: ' \
+        '--guestPermissions=[Guest permission settings for this event]:guest permissions (JSON object; keys guestsCanInviteOthers, guestsCanModify, guestsCanSeeGuests): ' \
+        '--location=[New location]:location: ' \
+        '--notificationLevel=[Email notification to send for this event update]:notification level: _gwscli__values notificationLevel' \
+        '*--overrideReminders=[If set, replaces all existing reminders for the event]:override reminders (JSON object; keys method, minutes): ' \
+        '*--removedAttachmentFileUrls=[File attachments to remove from the event]:removed attachment file urls: ' \
+        '*--removedAttendeeEmails=[The attendees of the event to remove, as email addresses]:removed attendee emails: ' \
+        '--startTime=[New start time (ISO 8601)]:time (ISO 8601, e.g. 2026-04-30T10\:00\:00): ' \
+        '--summary=[New title]:summary: ' \
+        '--timeZone=[The time zone the event should be updated to, as an IANA Time Zone Database name (for example...]:time zone:_time_zone' \
+        '--useDefaultReminders=-[Whether to use the default reminders for the event]::boolean:(true false)' \
+        '--visibility=[New visibility of the event]:visibility: _gwscli__values visibility'
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__chat] )) ||
+_gwscli__chat() {
+  case $words[1] in
+    add_membership)
+      _arguments -s -S $tool_opts \
+        '--appId=[(in development) Resource name of the Chat app to add to the conversation]:app id: ' \
+        '--conversationId=[(required) The ID of the conversation to add the member to]:conversation ID (spaces/{space}): ' \
+        '--groupEmail=[The email address of the Google Group to add to a named space]:group email: ' \
+        '--memberEmail=[The email address of the user to add as a member]:member email: '
+      ;;
+    add_reaction)
+      _arguments -s -S $tool_opts \
+        '--emoji=[(required) The unicode string of the emoji to add]:emoji: ' \
+        '--messageId=[(required) Resource name of the message]:message id: '
+      ;;
+    create_conversation)
+      _arguments -s -S $tool_opts \
+        '--description=[Description of the named space being created, at most 4,096 characters]:description: ' \
+        '--displayName=[Display name of the conversation, at most 128 characters]:display name: ' \
+        '--externalUserAllowed=-[Whether the created NAMED_SPACE allows external users (users outside the caller'"'"'s organization)]::boolean:(true false)' \
+        '--historyOn=-[Initial message history state for the conversation: true turns message history on (HISTORY_ON), and false...]::boolean:(true false)' \
+        '*--members=[List of email addresses to add to the conversation, excluding the caller]:members: '
+      ;;
+    get_notification_settings)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[Resource name of the conversation, format: spaces/{space}]:conversation ID (spaces/{space}): ' \
+        '--threadId=[Resource name of the thread, format: spaces/{space}/threads/{thread}]:thread id: '
+      ;;
+    list_memberships)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[(required) The ID of the conversation to list memberships for]:conversation ID (spaces/{space}): ' \
+        '--includeGroups=-[(in development) When true, Google Group memberships in the conversation are also fetched and returned in...]::boolean:(true false)' \
+        '--membershipFilter=[Specifies the subset of memberships to return]:membership filter: _gwscli__values membershipFilter' \
+        '--pageSize=[The maximum number of memberships to return]:page size (number): ' \
+        '--pageToken=[A page token, received from a previous list_memberships call]:page token: '
+      ;;
+    list_messages)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[(required) The ID of the conversation]:conversation ID (spaces/{space}): ' \
+        '--endTime=[ISO 8601 timestamp to filter messages]:time (ISO 8601, e.g. 2026-04-30T11\:00\:00): ' \
+        '--pageSize=[The maximum number of messages to return]:page size (number): ' \
+        '--pageToken=[A page token, received from a previous list_messages call]:page token: ' \
+        '--startTime=[ISO 8601 timestamp to filter messages]:time (ISO 8601, e.g. 2026-04-30T10\:00\:00): ' \
+        '--threadId=[The ID of a specific thread within the conversation]:thread id: '
+      ;;
+    mark_as_read)
+      _arguments -s -S $tool_opts \
+        '*--conversationIds=[The list of conversation IDs to update calling user'"'"'s read state]:conversation ID (spaces/{space}): ' \
+        '*--threadIds=[The list of thread IDs to update calling user'"'"'s read state]:thread ID (spaces/{space}/threads/{thread}): '
+      ;;
+    mark_as_unread)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[The conversation ID to mark as unread]:conversation ID (spaces/{space}): ' \
+        '--lastReadTime=[(required) The timestamp at which to mark the conversation or thread as unread]:timestamp: ' \
+        '--threadId=[The thread ID to mark as unread]:thread id: '
+      ;;
+    remove_membership)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[(required) The ID of the conversation to remove the membership from]:conversation ID (spaces/{space}): ' \
+        '--memberEmail=[The email of the member to remove]:member email: ' \
+        '--memberId=[Resource name of the member to remove (users/{user} from list_memberships, including Chat apps with...]:member (users/{user}, or users/me): '
+      ;;
+    search_conversations)
+      _arguments -s -S $tool_opts \
+        '--discoverableSpaces=-[(in development) If true, searches named spaces in the caller'"'"'s organization that are discoverable to the...]::boolean:(true false)' \
+        '--pageSize=[The maximum number of spaces to return]:page size (number): ' \
+        '--pageToken=[A page token, received from a previous search_conversations call]:page token: ' \
+        '*--participants=[List of email addresses of the participants to filter the conversations, excluding the caller]:participants: ' \
+        '--pendingInvites=-[(in development) If true, lists the caller'"'"'s pending invitations to named spaces and group chats, newest...]::boolean:(true false)' \
+        '--spaceNameQuery=[The text to search for within conversation display names (case-insensitive substring match)]:space name query: '
+      ;;
+    search_messages)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[The maximum number of results to return (max up to 100)]:page size (number): ' \
+        '--pageToken=[A page token, received from a previous search_messages call]:page token: ' \
+        '--searchParameters=[(required) The search parameters to use for the search]:search parameters (JSON object; keys conversationId, conversationTypes, endTime, hasAttachment, hasLink, isUnread, keywords, mentionsMe, sender, spaceDisplayNames, startTime): '
+      ;;
+    send_message)
+      _arguments -s -S $tool_opts \
+        '*--cards=[Cards attached to the message]:cards (JSON object): ' \
+        '--conversationId=[(required) The ID of the conversation (e.g., '"'"'spaces/AAAA...'"'"') to send the message to]:conversation ID (spaces/{space}): ' \
+        '*--footerCitedSources=[Top-level cited sources displayed as reference cards at the bottom (footer) of the message]:footer cited sources (JSON object; keys footer, imageUrl, snippet, title, url): ' \
+        '*--inlineCitations=[Inline citations referenced within messageText via chat-citation tags]:inline citations (JSON object; keys citedSources, id): ' \
+        '--messageText=[(required) The main content of the message]:message text: ' \
+        '--threadId=[The ID of the thread (e.g., '"'"'spaces/AAAA.../threads/BBBB...'"'"') to send the message to]:thread id: '
+      ;;
+    update_membership)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[(required) The ID of the conversation to update the membership in]:conversation ID (spaces/{space}): ' \
+        '--memberEmail=[(required) The email of the user whose role to update]:member email: ' \
+        '--role=[The role of the user to update to]:role: _gwscli__values role'
+      ;;
+    update_notification_settings)
+      _arguments -s -S $tool_opts \
+        '--conversationId=[Resource name of the conversation, format: spaces/{space}]:conversation ID (spaces/{space}): ' \
+        '--followState=[Follow state to set for the thread specified by thread_id]:follow state: _gwscli__values followState' \
+        '--muteSetting=[Mute status for the space]:mute setting: _gwscli__values muteSetting' \
+        '--notificationSetting=[Notification frequency preference for the space]:notification setting: _gwscli__values notificationSetting' \
+        '--threadId=[Resource name of the thread, format: spaces/{space}/threads/{thread}]:thread id: '
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__docs] )) ||
+_gwscli__docs() {
+  case $words[1] in
+    read_doc)
+      _arguments -s -S $tool_opts \
+        '--commentsIncluded=-[If true, comments will be included in the response]::boolean:(true false)' \
+        '--documentId=[(required) The ID of the document to read]:document id: ' \
+        '--suggestionsViewMode=[The suggestions view mode to apply to the document]:suggestions view mode: _gwscli__values suggestionsViewMode'
+      ;;
+    update_doc)
+      _arguments -s -S $tool_opts \
+        '--documentId=[(required) The ID of the document to update]:document id: ' \
+        '*--requests=[A list of updates to apply to the document]:requests (JSON object): ' \
+        '--writeControl=[Provides control over how write requests are executed]:write control (JSON object; keys requiredRevisionId, targetRevisionId, writeMode): '
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__drive] )) ||
+_gwscli__drive() {
+  case $words[1] in
+    add_comment_reply)
+      _arguments -s -S $tool_opts \
+        '--commentId=[(required) The ID of the comment thread to reply to]:comment id: ' \
+        '--fileId=[(required) The ID of the file containing the comment thread]:file id: ' \
+        '--replyContent=[(required) The plain-text content of the reply]:reply content: '
+      ;;
+    copy_file)
+      _arguments -s -S $tool_opts \
+        '--fileId=[(required) The ID of the file to copy]:file id: ' \
+        '--parentId=[The parent id of the newly created file]:parent id: ' \
+        '--pregeneratedId=[The pregenerated id of the newly created file, obtained from the generate_ids tool]:pregenerated id: ' \
+        '--title=[The title of the newly created file]:title: '
+      ;;
+    create_file)
+      _arguments -s -S $tool_opts \
+        '*--addAppProperties=[App properties to add to the new file (see isPublic for visibility). value may be empty or omitted, for a...]:add app properties (JSON object; keys isPublic, name, value): ' \
+        '--base64Content=[The base64 encoded content to upload]:base64content: ' \
+        '--content=[Deprecated: Use base64Content or textContent instead]:content: ' \
+        '--contentMimeType=[The mime type of the content being uploaded]:content mime type: _gwscli__values contentMimeType' \
+        '--disableConversionToGoogleType=-[Set to true to retain the passed in content mime type and not convert to a Google type]::boolean:(true false)' \
+        '(--filePath --file-path)--filePath=[Local file path to upload via Drive MCP resumable upload]:file path:_files' \
+        '--inheritedPermissionsDisabled=-[Set to true to disable inherited permissions on the created folder, restricting access to only users with...]::boolean:(true false)' \
+        '--mimeType=[Deprecated: DO NOT USE!! Set contentMimeType instead]:mime type: _gwscli__values contentMimeType' \
+        '--parentId=[The parent id of the file]:parent id: ' \
+        '--pregeneratedId=[The pregenerated id of the file to create, obtained from the generate_ids tool]:pregenerated id: ' \
+        '--textContent=[The (UTF-8) text content to upload]:text content: ' \
+        '--title=[(required) The title of the file]:title: ' \
+        '(--filePath --file-path)--file-path=[(hidden alias for --filePath)]:file path:_files' \
+        '--uploadChunkSize=[(hidden) Resumable upload chunk size in bytes (must be a multiple of 2 MiB)]:chunk size (bytes): '
+      ;;
+    download_file_content)
+      _arguments -s -S $tool_opts \
+        '--acknowledgeAbuse[Acknowledge risk when downloading potentially abusive or malware files]' \
+        '(-o --destinationPath --output --destination --destination-path)'{-o+,--destinationPath=}'[Destination file or directory path on local disk]:destination path:_files' \
+        '--exportMimeType=[For Google native files, the MIME type to export the file to, ignored otherwise]:export mime type: _gwscli__values exportMimeType' \
+        '--fileId=[(required) The ID of the file to retrieve]:file id: ' \
+        '--revisionId=[The revision id for the version of the file to download]:revision id: ' \
+        '(-o --destinationPath --output --destination --destination-path)--output=[(hidden alias for --destinationPath)]:destination path:_files' \
+        '(-o --destinationPath --output --destination --destination-path)--destination=[(hidden alias for --destinationPath)]:destination path:_files' \
+        '(-o --destinationPath --output --destination --destination-path)--destination-path=[(hidden alias for --destinationPath)]:destination path:_files'
+      ;;
+    get_file_metadata)
+      _arguments -s -S $tool_opts \
+        '--excludeContentSnippets=-[If true, the content snippet will be excluded from the response]::boolean:(true false)' \
+        '--fileId=[(required) The ID of the file to retrieve]:file id: ' \
+        '--includeExternalityState=-[When true, also returns externality_state]::boolean:(true false)' \
+        '--includeRichMetadata=-[When true, also returns owner_name, last_modifying_user_name, last_modifying_user_email, visibility...]::boolean:(true false)' \
+        '--snippetVerbosity=[Set to specify how verbose the snippets should be]:snippet verbosity: _gwscli__values snippetVerbosity'
+      ;;
+    get_file_permissions)
+      _arguments -s -S $tool_opts \
+        '--fileId=[(required) The ID of the file to get permissions for]:file id: '
+      ;;
+    get_shared_drive_metadata)
+      _arguments -s -S $tool_opts \
+        '--sharedDriveId=[(required) The ID of the shared drive to get]:shared drive id: '
+      ;;
+    list_file_revisions)
+      _arguments -s -S $tool_opts \
+        '--fileId=[(required) The ID of the file to list revisions for]:file id: '
+      ;;
+    list_recent_files)
+      _arguments -s -S $tool_opts \
+        '--excludeContentSnippets=-[If true, the content snippet will be excluded from the response]::boolean:(true false)' \
+        '--includeExternalityState=-[When true, also returns externality_state for each file]::boolean:(true false)' \
+        '--orderBy=[The sort order for the files]:order by: _gwscli__values drive-list_recent_files-orderBy' \
+        '--pageSize=[The maximum number of files to return]:page size (number): ' \
+        '--pageToken=[The page token to use for pagination]:page token: ' \
+        '--snippetVerbosity=[Set to specify how verbose the snippets should be]:snippet verbosity: _gwscli__values snippetVerbosity'
+      ;;
+    list_shared_drives)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[The maximum number of shared drives to return in each page]:page size (number): ' \
+        '--pageToken=[The page token to use for pagination]:page token: ' \
+        '--query=[The query to search for shared drives]:query: '
+      ;;
+    read_file_content)
+      _arguments -s -S $tool_opts \
+        '--fileId=[(required) The ID of the file to retrieve]:file id: ' \
+        '--includeComments=-[Whether to include comments in the response]::boolean:(true false)'
+      ;;
+    request_access)
+      _arguments -s -S $tool_opts \
+        '--emailMessage=[Optional message embedded in the request]:email message: ' \
+        '--fileId=[(required) The ID of the file to request access to]:file id: ' \
+        '--role=[(required) The role to request]:role: _gwscli__values drive-request_access-role'
+      ;;
+    resolve_comment_thread)
+      _arguments -s -S $tool_opts \
+        '--commentId=[(required) The ID of the comment thread to work on]:comment id: ' \
+        '--fileId=[(required) The ID of the file containing the comment thread]:file id: ' \
+        '--operation=[(required) The operation to perform on the comment thread]:operation: _gwscli__values operation'
+      ;;
+    search_files)
+      _arguments -s -S $tool_opts \
+        '--excludeContentSnippets=-[If true, the content snippet will be excluded from the response]::boolean:(true false)' \
+        '--includeExternalityState=-[When true, also returns externality_state for each file]::boolean:(true false)' \
+        '--includeRichMetadata=-[When true, also returns owner_name, last_modifying_user_name, last_modifying_user_email, visibility, and...]::boolean:(true false)' \
+        '--orderBy=[The sort order for the search results]:order by: _gwscli__values drive-search_files-orderBy' \
+        '--pageSize=[The maximum number of files to return in each page]:page size (number): ' \
+        '--pageToken=[The page token to use for pagination]:page token: ' \
+        '--query=[The search query]:query: ' \
+        '--snippetVerbosity=[Set to specify how verbose the snippets should be]:snippet verbosity: _gwscli__values snippetVerbosity'
+      ;;
+    share_file)
+      _arguments -s -S $tool_opts \
+        '--chatSpaceId=[The ID of the Chat space to share with, in the format spaces/{space}]:Chat space ID (spaces/{space}): ' \
+        '--emailAddress=[The email address of the user or group to share with]:email address: ' \
+        '--expirationTime=[The time at which this permission will expire]:timestamp: ' \
+        '--fileId=[(required) The ID of the file, folder, or shared drive to share]:file id: ' \
+        '--permissionId=[The permission ID to share with]:permission id: _gwscli__values permissionId' \
+        '--role=[(required) The role to grant]:role: _gwscli__values drive-share_file-role'
+      ;;
+    trash_file)
+      _arguments -s -S $tool_opts \
+        '--fileId=[(required) The ID of the file to trash]:file id: '
+      ;;
+    update_file)
+      _arguments -s -S $tool_opts \
+        '--description=[The updated description of the file]:description: ' \
+        '--downloadRestriction=[Restrictions applied to downloading, printing, and copying the file]:download restriction (JSON object; keys restrictedReader, restrictedWriter): ' \
+        '--etag=[Opaque version token used for optimistic concurrency control (preventing concurrent edit conflicts)]:etag: ' \
+        '--fileId=[(required) The ID of the file to update]:file id: ' \
+        '--folderColorRgb=[The updated color of the folder, as an RGB hex string in the format #RRGGBB (e.g. #4986e7)]:color (#RRGGBB): ' \
+        '--inheritedPermissionsDisabled=-[Whether inherited permissions are disabled on the folder]::boolean:(true false)' \
+        '--parentId=[The updated parent id of the file]:parent id: ' \
+        '--readOnly=-[Whether the content of the file is read-only]::boolean:(true false)' \
+        '--readOnlyReason=[Optional reason for why the file was put into a read-only (locked) state]:read only reason: ' \
+        '*--removeAppProperties=[App properties to remove from the file, identified by name and isPublic. value is ignored, so a property can...]:remove app properties (JSON object; keys isPublic, name, value): ' \
+        '--starred=-[Updates the starred state of the file]::boolean:(true false)' \
+        '--title=[The updated title of the file]:title: ' \
+        '*--upsertAppProperties=[App properties to add to the file, or to update if the file already has a property with the same name and...]:upsert app properties (JSON object; keys isPublic, name, value): ' \
+        '--writersCanShare=-[Whether users with only writer permission can modify the file'"'"'s permissions and share the file]::boolean:(true false)'
+      ;;
+    upload_file_revision)
+      _arguments -s -S $tool_opts \
+        '--base64Content=[Optional base64-encoded binary content to upload]:base64content: ' \
+        '(--contentMimeType --mimeType)--contentMimeType=[(required) The MIME type of the content to upload]:content mime type: _gwscli__values drive-upload_file_revision-contentMimeType' \
+        '--etag=[Opaque version token used for optimistic concurrency control (preventing concurrent edit conflicts)]:etag: ' \
+        '--fileId=[(required) The ID of the file to update with a new revision]:file id: ' \
+        '(--filePath --file-path)--filePath=[Local file path to upload via Drive MCP resumable upload]:file path:_files' \
+        '--textContent=[Optional UTF-8 text content to upload]:text content: ' \
+        '(--filePath --file-path)--file-path=[(hidden alias for --filePath)]:file path:_files' \
+        '(--contentMimeType --mimeType)--mimeType=[(hidden alias for --contentMimeType)]:content mime type: _gwscli__values drive-upload_file_revision-contentMimeType' \
+        '--uploadChunkSize=[(hidden) Resumable upload chunk size in bytes (must be a multiple of 2 MiB)]:chunk size (bytes): '
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__gmail] )) ||
+_gwscli__gmail() {
+  case $words[1] in
+    apply_sensitive_message_label)
+      _arguments -s -S $tool_opts \
+        '--labelOption=[(required) The sensitive label option to add]:label option: _gwscli__values labelOption' \
+        '--messageId=[(required) The ID of the message to add the label to]:message id: '
+      ;;
+    apply_sensitive_thread_label)
+      _arguments -s -S $tool_opts \
+        '--labelOption=[(required) The sensitive label option to add]:label option: _gwscli__values labelOption' \
+        '--threadId=[(required) The ID of the thread to add the label to]:thread id: '
+      ;;
+    create_draft)
+      _arguments -s -S $tool_opts \
+        '*--attachments=[The attachments to include in the email]:attachments (JSON object; keys content, filename, id, inline, mimeType): ' \
+        '*--bcc=[The blind carbon copy recipients of the email draft]:bcc: ' \
+        '--body=[The plain text body content of the email draft]:body: ' \
+        '*--cc=[The carbon copy recipients of the email draft]:cc: ' \
+        '--htmlBody=[The HTML content of the email draft]:html body: ' \
+        '--includeSignature=-[Whether to append the user'"'"'s configured Gmail web signature to the draft]::boolean:(true false)' \
+        '--replyToMessageId=[The ID of the message to reply to]:reply to message id: ' \
+        '--subject=[The subject line of the email]:subject: ' \
+        '*--to=[The primary recipients of the email draft]:to: '
+      ;;
+    create_filter)
+      _arguments -s -S $tool_opts \
+        '--action=[(required) The action to perform on matching messages]:action (JSON object; keys addLabelIds, removeLabelIds): ' \
+        '--criteria=[(required) The criteria for matching messages]:criteria (JSON object; keys containWords, doesNotContainWords, from, hasAttachment, query, size, sizeComparison, subject, to): '
+      ;;
+    create_label)
+      _arguments -s -S $tool_opts \
+        '--autoCreateParentLabels=-[Whether to automatically create parent labels for nested labels (separated by /)]::boolean:(true false)' \
+        '--color=[Deprecated: Do not use]:color (JSON object; keys backgroundColor, textColor): ' \
+        '--colorPreset=[The color preset tile to assign to the new label]:color preset: _gwscli__values colorPreset' \
+        '--displayName=[(required) The display name of the label to create]:display name: ' \
+        '--labelListVisibility=[The visibility of the label in the label list in the Gmail web interface]:label list visibility: _gwscli__values labelListVisibility' \
+        '--messageListVisibility=[The visibility of messages with this label in the message list in the Gmail web interface]:message list visibility: _gwscli__values messageListVisibility'
+      ;;
+    forward)
+      _arguments -s -S $tool_opts \
+        '*--attachments=[New attachments to include in the forwarded email, in addition to any attachments already present on the...]:attachments (JSON object; keys content, filename, id, inline, mimeType): ' \
+        '*--bcc=[The blind carbon copy recipients of the email]:bcc: ' \
+        '*--cc=[The carbon copy recipients of the email]:cc: ' \
+        '--forwardText=[Plain text comments to add before the forwarded message]:forward text: ' \
+        '--htmlBody=[The HTML content of the comments to add before the forwarded message]:html body: ' \
+        '--includeSignature=-[Whether to append the user'"'"'s configured Gmail web signature to the forwarded message]::boolean:(true false)' \
+        '--messageId=[(required) The unique identifier of the message to forward]:message id: ' \
+        '*--to=[The primary recipients of the email]:to: '
+      ;;
+    get_draft)
+      _arguments -s -S $tool_opts \
+        '--draftId=[(required) The unique identifier of the draft to fetch]:draft id: ' \
+        '--messageFormat=[Specifies the format of the draft returned]:message format: _gwscli__values messageFormat'
+      ;;
+    get_message)
+      _arguments -s -S $tool_opts \
+        '--messageFormat=[Specifies the format of the message returned]:message format: _gwscli__values messageFormat' \
+        '--messageId=[(required) The unique identifier of the message to fetch]:message id: '
+      ;;
+    get_thread)
+      _arguments -s -S $tool_opts \
+        '--messageFormat=[Specifies the format of the messages returned within the thread]:message format: _gwscli__values gmail-get_thread-messageFormat' \
+        '--threadId=[(required) The unique identifier of the thread to fetch]:thread id: '
+      ;;
+    label_message)
+      _arguments -s -S $tool_opts \
+        '*--labelIds=[(required) The IDs of the labels to add]:label ids: _gwscli__values labelIds' \
+        '--messageId=[(required) The ID of the message to add the labels to]:message id: '
+      ;;
+    label_thread)
+      _arguments -s -S $tool_opts \
+        '*--labelIds=[(required) The unique identifiers of the labels to add]:label ids: _gwscli__values labelIds' \
+        '--threadId=[(required) The unique identifier of the thread to add labels to]:thread id: '
+      ;;
+    list_drafts)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[The maximum number of drafts to return]:page size (number): ' \
+        '--pageToken=[A token received from a previous list_drafts call to retrieve the next page of results]:page token: ' \
+        '--query=[A query string to filter the drafts]:query: ' \
+        '--view=[Controls the fields populated for drafts in the draft list]:view: _gwscli__values view'
+      ;;
+    list_filters)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[The maximum number of filters to return]:page size (number): ' \
+        '--pageToken=[A token received from a previous ListFilters call to retrieve the next page]:page token: '
+      ;;
+    list_labels)
+      _arguments -s -S $tool_opts
+      ;;
+    mark_message_spam)
+      _arguments -s -S $tool_opts \
+        '--messageId=[(required) The ID of the message to mark as Spam]:message id: '
+      ;;
+    mark_thread_spam)
+      _arguments -s -S $tool_opts \
+        '--threadId=[(required) The ID of the thread to mark as Spam]:thread id: '
+      ;;
+    reply)
+      _arguments -s -S $tool_opts \
+        '*--attachments=[The attachments to include in the email reply]:attachments (JSON object; keys content, filename, id, inline, mimeType): ' \
+        '*--bcc=[The blind carbon copy recipients of the email reply]:bcc: ' \
+        '--body=[The plain text body content of the reply]:body: ' \
+        '*--cc=[The carbon copy recipients of the email reply]:cc: ' \
+        '--htmlBody=[The HTML content of the reply]:html body: ' \
+        '--includeSignature=-[Whether to append the user'"'"'s configured Gmail web signature to the reply]::boolean:(true false)' \
+        '--messageId=[(required) The unique identifier of the message to reply to]:message id: ' \
+        '--replyAll=-[Whether to reply to all recipients]::boolean:(true false)' \
+        '*--to=[The primary recipients of the email reply]:to: '
+      ;;
+    search_threads)
+      _arguments -s -S $tool_opts \
+        '--includeTrash=-[Include threads from TRASH in the results]::boolean:(true false)' \
+        '--pageSize=[The maximum number of threads to return]:page size (number): ' \
+        '--pageToken=[Page token to retrieve a specific page of results in the list]:page token: ' \
+        '--query=[A query string to filter the threads]:query: ' \
+        '--view=[Controls the fields populated for threads in the thread list]:view: _gwscli__values gmail-search_threads-view'
+      ;;
+    send_message)
+      _arguments -s -S $tool_opts \
+        '*--attachments=[The attachments to include in the email]:attachments (JSON object; keys content, filename, id, inline, mimeType): ' \
+        '*--bcc=[The blind carbon copy recipients of the email]:bcc: ' \
+        '--body=[The plain text body content of the email]:body: ' \
+        '*--cc=[The carbon copy recipients of the email]:cc: ' \
+        '--draftId=[The unique identifier of an existing draft to send]:draft id: ' \
+        '--htmlBody=[The HTML content of the email]:html body: ' \
+        '--includeSignature=-[Whether to append the user'"'"'s configured Gmail web signature to the email]::boolean:(true false)' \
+        '--replyThreadId=[The unique identifier of the thread to send this message in]:reply thread id: ' \
+        '--replyToMessageId=[The unique identifier of the message to reply to]:reply to message id: ' \
+        '--subject=[The subject line of the email]:subject: ' \
+        '*--to=[The primary recipients of the email]:to: '
+      ;;
+    trash_message)
+      _arguments -s -S $tool_opts \
+        '--messageId=[(required) The ID of the message to move to Trash]:message id: '
+      ;;
+    trash_thread)
+      _arguments -s -S $tool_opts \
+        '--threadId=[(required) The ID of the thread to move to Trash]:thread id: '
+      ;;
+    unlabel_message)
+      _arguments -s -S $tool_opts \
+        '*--labelIds=[(required) The IDs of the labels to remove]:label ids: _gwscli__values gmail-unlabel_message-labelIds' \
+        '--messageId=[(required) The ID of the message to remove the labels from]:message id: '
+      ;;
+    unlabel_thread)
+      _arguments -s -S $tool_opts \
+        '*--labelIds=[(required) The unique identifiers of the labels to remove]:label ids: _gwscli__values gmail-unlabel_message-labelIds' \
+        '--threadId=[(required) The unique identifier of the thread to remove labels from]:thread id: '
+      ;;
+    unmark_message_spam)
+      _arguments -s -S $tool_opts \
+        '--messageId=[(required) The ID of the message to unmark as Spam]:message id: '
+      ;;
+    unmark_thread_spam)
+      _arguments -s -S $tool_opts \
+        '--threadId=[(required) The ID of the thread to unmark as Spam]:thread id: '
+      ;;
+    untrash_message)
+      _arguments -s -S $tool_opts \
+        '--messageId=[(required) The ID of the message to remove from Trash]:message id: '
+      ;;
+    untrash_thread)
+      _arguments -s -S $tool_opts \
+        '--threadId=[(required) The ID of the thread to remove from Trash]:thread id: '
+      ;;
+    update_draft)
+      _arguments -s -S $tool_opts \
+        '*--attachments=[The attachments to include in the email]:attachments (JSON object; keys content, filename, id, inline, mimeType): ' \
+        '*--bcc=[The blind carbon copy recipients of the email draft]:bcc: ' \
+        '--body=[The plain text body content of the email draft]:body: ' \
+        '*--cc=[The carbon copy recipients of the email draft]:cc: ' \
+        '--draftId=[(required) The unique identifier of the draft to update]:draft id: ' \
+        '--htmlBody=[The HTML content of the email draft]:html body: ' \
+        '--subject=[The subject line of the email]:subject: ' \
+        '*--to=[The primary recipients of the email draft]:to: '
+      ;;
+    update_label)
+      _arguments -s -S $tool_opts \
+        '--color=[Deprecated: Do not use]:color (JSON object; keys backgroundColor, textColor): ' \
+        '--colorPreset=[The new color preset tile to assign to the label]:color preset: _gwscli__values colorPreset' \
+        '--displayName=[The human-readable display name of the label]:display name: ' \
+        '--labelId=[(required) The unique identifier of the label to modify]:label id: ' \
+        '--labelListVisibility=[The new visibility of the label in the label list in the Gmail web interface]:label list visibility: _gwscli__values labelListVisibility' \
+        '--messageListVisibility=[The new visibility of messages with this label in the message list in the Gmail web interface]:message list visibility: _gwscli__values messageListVisibility'
+      ;;
+    update_message_labels)
+      _arguments -s -S $tool_opts \
+        '*--addLabelIds=[The IDs of the labels to add]:add label ids: _gwscli__values labelIds' \
+        '--messageId=[(required) The ID of the message to modify labels for]:message id: ' \
+        '*--removeLabelIds=[The IDs of the labels to remove]:remove label ids: _gwscli__values labelIds'
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__people] )) ||
+_gwscli__people() {
+  case $words[1] in
+    get_user_profile)
+      _arguments -s -S $tool_opts
+      ;;
+    search_contacts)
+      _arguments -s -S $tool_opts \
+        '--maxResults=[Max number of results]:max results (number): ' \
+        '--query=[Query string to search for]:query: '
+      ;;
+    search_directory_people)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[Page size]:page size (number): ' \
+        '--pageToken=[Page token]:page token: ' \
+        '--query=[Query string to search for]:query: ' \
+        '*--sources=[Directory sources to return]:sources: _gwscli__values sources'
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__sheets] )) ||
+_gwscli__sheets() {
+  case $words[1] in
+    append_values)
+      _arguments -s -S $tool_opts \
+        '--range=[(required) The A1 notation or R1C1 notation of a range to search for a logical table of data]:range (A1 notation): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to update]:spreadsheet id: ' \
+        '*--values=[(required) The values to append]:row values (JSON array): '
+      ;;
+    batch_clear_values)
+      _arguments -s -S $tool_opts \
+        '*--ranges=[(required) The ranges to clear, in A1 notation or R1C1 notation]:range (A1 notation): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to update]:spreadsheet id: '
+      ;;
+    copy_sheet_to_another_spreadsheet)
+      _arguments -s -S $tool_opts \
+        '--destinationSpreadsheetId=[(required) The ID of the spreadsheet to copy the sheet to]:destination spreadsheet id: ' \
+        '--sheetId=[(required) The ID of the sheet to copy]:sheet id (number): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet containing the sheet to copy]:spreadsheet id: '
+      ;;
+    get_spreadsheet)
+      _arguments -s -S $tool_opts \
+        '--commentsIncluded=-[If true, comments will be included in the response]::boolean:(true false)' \
+        '*--fields=[A field mask to specify which properties to return of the Spreadsheets API]:fields: ' \
+        '--includeGridData=-[True if grid data should be returned]::boolean:(true false)' \
+        '*--ranges=[The A1 notation or R1C1 notation of the ranges to retrieve from the spreadsheet]:range (A1 notation): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to request]:spreadsheet id: '
+      ;;
+    get_values)
+      _arguments -s -S $tool_opts \
+        '--range=[(required) The A1 notation or R1C1 notation of the range to retrieve values from]:range (A1 notation): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to retrieve data from]:spreadsheet id: '
+      ;;
+    insert_dimension)
+      _arguments -s -S $tool_opts \
+        '--dimension=[(required) The dimension to insert]:dimension: _gwscli__values dimension' \
+        '--endIndex=[(required) The 0-based end index of the insertion (exclusive)]:end index (number): ' \
+        '--inheritFromBefore=-[Whether dimension properties should be extended from the dimensions before or after the newly inserted...]::boolean:(true false)' \
+        '--sheetId=[(required) The ID of the sheet to insert into]:sheet id (number): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to update]:spreadsheet id: ' \
+        '--startIndex=[(required) The 0-based start index of the insertion (inclusive)]:start index (number): '
+      ;;
+    update_formulas)
+      _arguments -s -S $tool_opts \
+        '*--formulas=[(required) The formulas to write]:row formulas (JSON array): ' \
+        '--range=[(required) The A1 notation of the range to update formulas in]:range (A1 notation): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to update]:spreadsheet id: '
+      ;;
+    update_spreadsheet)
+      _arguments -s -S $tool_opts \
+        '*--requests=[(required) A list of updates to apply to the spreadsheet]:requests (JSON object): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to update]:spreadsheet id: ' \
+        '--writeControl=[Provides control over how write requests are executed]:write control (JSON object; keys requiredRevisionId): '
+      ;;
+    update_values)
+      _arguments -s -S $tool_opts \
+        '--range=[(required) The A1 notation of the values to update]:range (A1 notation): ' \
+        '--spreadsheetId=[(required) The ID of the spreadsheet to update]:spreadsheet id: ' \
+        '*--values=[(required) The data that was read or to be written]:row values (JSON array): '
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__slides] )) ||
+_gwscli__slides() {
+  case $words[1] in
+    read_presentation)
+      _arguments -s -S $tool_opts \
+        '--commentsIncluded=-[If true, comments will be included in the response]::boolean:(true false)' \
+        '*--fields=[A field mask specifying which subset of properties to return]:fields: ' \
+        '--presentationId=[(required) The ID of the presentation to read content from]:presentation id: '
+      ;;
+    read_slide_page)
+      _arguments -s -S $tool_opts \
+        '--commentsIncluded=-[If true, comments will be included in the response]::boolean:(true false)' \
+        '*--fields=[A field mask specifying which subset of properties to return for the slide page]:fields: ' \
+        '--pageId=[(required) The ID of the slide page to retrieve]:page id: ' \
+        '--presentationId=[(required) The ID of the presentation containing the page]:presentation id: '
+      ;;
+    read_slide_page_thumbnail)
+      _arguments -s -S $tool_opts \
+        '--pageId=[(required) The ID of the slide page to retrieve a thumbnail for]:page id: ' \
+        '--presentationId=[(required) The ID of the presentation containing the page to retrieve a thumbnail for]:presentation id: ' \
+        '--thumbnailProperties=[The optional properties of the thumbnail image to be returned]:thumbnail properties (JSON object; keys mimeType, thumbnailSize): '
+      ;;
+    update_presentation)
+      _arguments -s -S $tool_opts \
+        '--presentationId=[(required) The ID of the presentation to update]:presentation id: ' \
+        '*--requests=[(required) A list of batchUpdate requests, using the schema and semantics]:requests (JSON object): ' \
+        '--writeControl=[Provides control over how write requests are executed]:write control (JSON object; keys requiredRevisionId): '
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+(( $+functions[_gwscli__tasks] )) ||
+_gwscli__tasks() {
+  case $words[1] in
+    complete_task)
+      _arguments -s -S $tool_opts \
+        '--taskId=[(required) The ID of the task to complete]:task id: '
+      ;;
+    create_task)
+      _arguments -s -S $tool_opts \
+        '*--attachments=[Attachments to add to the task: Google Drive files (driveAttachment) or Gmail emails (emailAttachment)]:attachments (JSON object; keys attachmentId, chatMessageAttachment, driveAttachment, emailAttachment, keepNoteAttachment, source): ' \
+        '--deadlineDate=[Deadline/due date of the task in YYYY-MM-DD format (for example, 2026-10-25)]:date (YYYY-MM-DD): ' \
+        '--description=[The description of the task]:description: ' \
+        '--precedingTaskId=[The ID of the task after which the new task is created]:preceding task id: ' \
+        '--recurrenceRule=[The recurrence rule of the task if applicable]:recurrence rule (JSON object; keys countLimit, dailySchedule, endDate, interval, monthlySchedule, weeklySchedule, yearlySchedule): ' \
+        '--scheduledDate=[Scheduled date of the task in YYYY-MM-DD format (for example, 2026-10-25)]:date (YYYY-MM-DD): ' \
+        '--scheduledTime=[The scheduled time of the task in ISO 8601 extended format (HH:MM:SS; for example, 14:30:00)]:time (HH\:MM\:SS): ' \
+        '--starred=-[Whether to star the task]::boolean:(true false)' \
+        '--taskListId=[The ID of the task list in which the task is created]:task list id: _gwscli__values taskListId' \
+        '--timeZone=[The IANA time zone ID (such as "America/New_York" or "UTC") used to resolve scheduledDate, scheduledTime, and...]:time zone:_time_zone' \
+        '--title=[The title of the task]:title: '
+      ;;
+    create_task_list)
+      _arguments -s -S $tool_opts \
+        '--title=[(required) The title of the new task list]:title: '
+      ;;
+    delete_task)
+      _arguments -s -S $tool_opts \
+        '--deleteSeries=-[Whether to delete the whole recurrence series instead of a single task]::boolean:(true false)' \
+        '--taskId=[(required) The ID of the task to delete]:task id: '
+      ;;
+    get_task)
+      _arguments -s -S $tool_opts \
+        '--taskId=[(required) The ID of the task to return]:task id: '
+      ;;
+    list_task_lists)
+      _arguments -s -S $tool_opts \
+        '--pageSize=[The maximum number of task lists to return]:page size (number): '
+      ;;
+    list_tasks)
+      _arguments -s -S $tool_opts \
+        '--filter=[Structured filtering criteria to filter returned tasks]:filter (JSON object; keys includeDeleted, starred, state, taskListId, timeFilter): ' \
+        '--pageSize=[The maximum number of tasks to return, from 1 to 100]:page size (number): ' \
+        '--pageToken=[The nextPageToken received from a previous list_tasks call]:page token: '
+      ;;
+    move_task)
+      _arguments -s -S $tool_opts \
+        '--destinationTaskListId=[The ID of the task list to move the task to]:destination task list id: _gwscli__values taskListId' \
+        '--precedingTaskId=[The ID of the task after which the moved task is placed]:preceding task id: ' \
+        '--taskId=[(required) The ID of the task to move]:task id: '
+      ;;
+    uncomplete_task)
+      _arguments -s -S $tool_opts \
+        '--taskId=[(required) The ID of the completed task to uncomplete]:task id: '
+      ;;
+    undelete_task)
+      _arguments -s -S $tool_opts \
+        '--taskId=[(required) The ID of the deleted task to restore]:task id: '
+      ;;
+    update_task)
+      _arguments -s -S $tool_opts \
+        '*--addedAttachments=[Attachments to add to the task: Google Drive files (driveAttachment) or Gmail emails (emailAttachment)]:added attachments (JSON object; keys attachmentId, chatMessageAttachment, driveAttachment, emailAttachment, keepNoteAttachment, source): ' \
+        '--deadlineDate=[The new deadline/due date of the task in YYYY-MM-DD format (for example, 2026-10-25)]:date (YYYY-MM-DD): ' \
+        '--description=[The new description of the task]:description: ' \
+        '--recurrenceRule=[The new recurrence rule of a recurring task]:recurrence rule (JSON object; keys countLimit, dailySchedule, endDate, interval, monthlySchedule, weeklySchedule, yearlySchedule): ' \
+        '*--removedAttachmentIds=[IDs of attachments to remove from the task, as returned in attachments\[\].attachmentId]:removed attachment ids: ' \
+        '--scheduledDate=[The new scheduled date of the task in YYYY-MM-DD format (for example, 2026-10-25)]:date (YYYY-MM-DD): ' \
+        '--scheduledTime=[The new scheduled time of the task in ISO 8601 extended format (HH:MM:SS; for example, 14:30:00)]:time (HH\:MM\:SS): ' \
+        '--starred=-[Set to true to star the task, or false to unstar it]::boolean:(true false)' \
+        '--taskId=[(required) The ID of the task to update]:task id: ' \
+        '--timeZone=[The IANA time zone ID (such as "America/New_York" or "UTC") used to resolve scheduledDate, scheduledTime, and...]:time zone:_time_zone' \
+        '--title=[The new title of the task]:title: ' \
+        '--updateSeries=-[Whether to update the whole recurrence series of a recurring task instead of a single task instance]::boolean:(true false)'
+      ;;
+    update_task_list)
+      _arguments -s -S $tool_opts \
+        '--taskListId=[(required) The ID of the task list to update]:task list id: ' \
+        '--title=[(required) The new title of the task list]:title: '
+      ;;
+    *)
+      _arguments -s -S $tool_opts
+      ;;
+  esac
+}
+
+# A command with subcommands; words[1] is the command.
+(( $+functions[_gwscli__group] )) ||
+_gwscli__group() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+  local group=$words[1]
+
+  _arguments -C -s -S $global_opts \
+    '(-)1: :->command' \
+    '(-)*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _gwscli__commands $group && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:gwscli-$group-$words[1]:"
+      _gwscli__$group && ret=0
+      ;;
+  esac
+  return ret
+}
+
+function _gwscli() {
+  local curcontext=$curcontext state line ret=1
+  typeset -A opt_args
+
+  local -a global_opts tool_opts
+  global_opts=(
+    '(- *)'{-h,--help}'[Print help message]'
+    '--oauth_token=[OAuth token to authenticate requests directly]:OAuth token: '
+  )
+  tool_opts=(
+    $global_opts
+    '--schema[Print the output schema and structure, then exit]'
+    '--show-scopes[Show the OAuth scopes required for this command in the help output]'
+  )
+
+  # `(-)` stops option parsing at the command word. Without it a global flag
+  # typed after the command is taken as the root's and the command's own
+  # options vanish.
+  _arguments -C -s -S $global_opts \
+    '(-)1: :->command' \
+    '(-)*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _gwscli__commands root && ret=0
+      ;;
+    args)
+      case $words[1] in
+        calendar|chat|docs|drive|gmail|people|sheets|slides|tasks|auth|logging|skills)
+          _gwscli__group && ret=0
+          ;;
+        commands)
+          local -a used=( "${(@)words[2,CURRENT-1]}" )
+          _arguments -s -S $global_opts \
+            '*: : _gwscli__services -F used' && ret=0
+          ;;
+        help)
+          _arguments -s -S $global_opts \
+            '1: : _gwscli__commands root' \
+            '2: : _gwscli__commands $line[1]' && ret=0
+          ;;
+        *)
+          _arguments -s -S $global_opts && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+_gwscli "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
