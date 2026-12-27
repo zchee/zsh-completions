@@ -47,6 +47,9 @@
 #   layout, layout gc                    Hidden on gc, its parent's only command
 #   registry serve --blobs-to-disk       MarkHidden and MarkDeprecated
 #
+# `_gcrane` calls this function too. gcrane is crane with its own copy and ls
+# and an added gc, so only those three depend on $service.
+#
 # Deliberately not completed:
 #   __complete, __completeNoDesc  cobra's completion endpoint
 #
@@ -88,6 +91,13 @@ _crane__commands() {
         'validate:Validate that an image is well-formed'
         'version:Print the version'
       )
+      if [[ $service == gcrane ]]; then
+        cmds=(
+          ${cmds:#ls:*}
+          'gc:List images that are not tagged'
+          'ls:List the contents of a repo'
+        )
+      fi
       ;;
     auth)
       cmds=(
@@ -133,7 +143,7 @@ _crane__commands() {
       return 1
       ;;
   esac
-  _describe -t commands 'crane command' cmds
+  _describe -t commands "$service command" cmds
 }
 
 (( $+functions[_crane__images] )) ||
@@ -223,7 +233,7 @@ function _crane() {
       _crane__commands '' && ret=0
       ;;
     args)
-      curcontext="${curcontext%:*:*}:crane-$words[1]:"
+      curcontext="${curcontext%:*:*}:$service-$words[1]:"
       case $words[1] in
         append)
           _arguments -s -S $global_opts \
@@ -251,10 +261,17 @@ function _crane() {
           _arguments -s -S $global_opts '1:image:_crane__images' && ret=0
           ;;
         copy|cp)
-          _arguments -s -S $global_opts \
-            '(-a --all-tags)'{-a,--all-tags}'[Copy all tags from SRC to DST]' \
+          local -a copy_opts
+          if [[ $service == gcrane ]]; then
+            copy_opts=('(-r --recursive)'{-r,--recursive}'[Recurse through repos]')
+          else
+            copy_opts=(
+              '(-a --all-tags)'{-a,--all-tags}'[Copy all tags from SRC to DST]'
+              '(-n --no-clobber)'{-n,--no-clobber}'[Avoid overwriting existing tags in DST]'
+            )
+          fi
+          _arguments -s -S $global_opts $copy_opts \
             '(-j --jobs)'{-j+,--jobs=}'[Maximum number of concurrent copies, GOMAXPROCS by default]:number of jobs: ' \
-            '(-n --no-clobber)'{-n,--no-clobber}'[Avoid overwriting existing tags in DST]' \
             '1:source image:_crane__images' \
             '2:destination image:_crane__images' \
             && ret=0
@@ -278,13 +295,29 @@ function _crane() {
             '1:image:_crane__images' \
             && ret=0
           ;;
+        gc)
+          [[ $service == gcrane ]] && _arguments -s -S $global_opts \
+            '(-r --recursive)'{-r,--recursive}'[Recurse through repos]' \
+            '1:repository:_crane__repositories' \
+            && ret=0
+          ;;
         help)
           _arguments -s -S $global_opts '*: :_crane__help' && ret=0
           ;;
         ls)
-          _arguments -s -S $global_opts \
-            '--full-ref[Print the full image reference]' \
-            '(-O --omit-digest-tags)'{-O,--omit-digest-tags}'[Omit digest tags (e.g., :sha256-...)]' \
+          local -a ls_opts
+          if [[ $service == gcrane ]]; then
+            ls_opts=(
+              '--json[Format the response from the registry as JSON, one line per repo]'
+              '(-r --recursive)'{-r,--recursive}'[Recurse through repos]'
+            )
+          else
+            ls_opts=(
+              '--full-ref[Print the full image reference]'
+              '(-O --omit-digest-tags)'{-O,--omit-digest-tags}'[Omit digest tags (e.g., :sha256-...)]'
+            )
+          fi
+          _arguments -s -S $global_opts $ls_opts \
             '1:repository:_crane__repositories' \
             && ret=0
           ;;
