@@ -1,0 +1,466 @@
+#compdef crane
+
+# -----------------------------------------------------------------------------
+#
+# Copyright 2026, The zsh-completions Authors
+# All rights reserved.
+#
+# Redistribution and use in source and binary forms, with or without
+# modification, are permitted provided that the following conditions are met:
+#
+# * Redistributions of source code must retain the above copyright notice, this
+#   list of conditions and the following disclaimer.
+#
+# * Redistributions in binary form must reproduce the above copyright notice,
+#   this list of conditions and the following disclaimer in the documentation
+#   and/or other materials provided with the distribution.
+#
+# * Neither the name of que nor the names of its
+#   contributors may be used to endorse or promote products derived from
+#   this software without specific prior written permission.
+#
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+# POSSIBILITY OF SUCH DAMAGE.
+#
+#
+# https://github.com/google/go-containerregistry/tree/main/cmd/crane
+#
+# crane v0.20.7-0.20260819004450-5b5c27267a68
+#
+# Commands and flags come from the assembled cobra command tree at that commit.
+# The script that `crane completion zsh` prints asks `crane __complete` for its
+# candidates, and that leaves out everything cobra hides, so it is not used.
+#
+# Items marked "(hidden)" are accepted but absent from `--help`, confirmed with
+# `crane PATH --zz-definitely-not-a-flag`, which stops in flag parsing:
+#   edit                                 Hidden; `crane edit --help` lists its
+#                                        commands config, fs and manifest
+#   layout, layout gc                    Hidden on gc, its parent's only command
+#   registry serve --blobs-to-disk       MarkHidden and MarkDeprecated
+#
+# Deliberately not completed:
+#   __complete, __completeNoDesc  cobra's completion endpoint
+#
+# Image names are those of the local Docker daemon, and registry names are the
+# keys of the Docker config file. No registry is contacted.
+#
+# -----------------------------------------------------------------------------
+
+# Subcommands of one group, given as a command path without "crane".
+(( $+functions[_crane__commands] )) ||
+_crane__commands() {
+  local -a cmds
+  case $1 in
+    '')
+      cmds=(
+        'append:Append contents of a tarball to a remote image'
+        'auth:Log in or access credentials'
+        'blob:Read a blob from the registry'
+        'catalog:List the repos in a registry'
+        'completion:Generate the autocompletion script for the specified shell'
+        'config:Get the config of an image'
+        {copy,cp}':Efficiently copy a remote image from src to dst while retaining the digest value'
+        'delete:Delete an image reference from its registry'
+        'digest:Get the digest of an image'
+        'edit:(hidden) Edit the contents of an image'
+        'export:Export filesystem of a container image as a tarball'
+        'flatten:Flatten an image'"'"'s layers into a single layer'
+        'help:Help about any command'
+        'index:Modify an image index'
+        'layout:(hidden) Work on a local oci-layout'
+        'ls:List the tags in a repo'
+        'manifest:Get the manifest of an image'
+        'mutate:Modify image labels and annotations'
+        'pull:Pull remote images by reference and store their contents locally'
+        'push:Push local image contents to a remote registry'
+        'rebase:Rebase an image onto a new base image'
+        'registry:Run a registry'
+        'tag:Efficiently tag a remote image'
+        'validate:Validate that an image is well-formed'
+        'version:Print the version'
+      )
+      ;;
+    auth)
+      cmds=(
+        'get:Implements a credential helper'
+        'login:Log in to a registry'
+        'logout:Log out of a registry'
+        'token:Retrieves a token for a remote repo'
+      )
+      ;;
+    completion)
+      cmds=(
+        'bash:Generate the autocompletion script for bash'
+        'fish:Generate the autocompletion script for fish'
+        'powershell:Generate the autocompletion script for powershell'
+        'zsh:Generate the autocompletion script for zsh'
+      )
+      ;;
+    edit)
+      cmds=(
+        'config:Edit an image'"'"'s config file'
+        'fs:Edit the contents of an image'"'"'s filesystem'
+        'manifest:Edit an image'"'"'s manifest'
+      )
+      ;;
+    index)
+      cmds=(
+        'append:Append manifests to a remote index'
+        'filter:Modifies a remote index by filtering based on platform'
+        'list:List the manifests in an index'
+      )
+      ;;
+    layout)
+      cmds=(
+        'gc:(hidden) Garbage collect unreferenced blobs in a local oci-layout'
+      )
+      ;;
+    registry)
+      cmds=(
+        'serve:Serve a registry implementation'
+      )
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+  _describe -t commands 'crane command' cmds
+}
+
+(( $+functions[_crane__images] )) ||
+_crane__images() {
+  # A message shown while an option is typed keeps zsh from inserting it.
+  [[ $PREFIX == -* ]] && return 1
+  local -a images
+  local expl
+  if (( $+commands[docker] )); then
+    images=(${(f)"$(_call_program images docker images --format "'{{.Repository}}:{{.Tag}}'" 2>/dev/null)"})
+    images=(${(u)${images:#*<none>*}})
+  fi
+  if (( $#images )); then
+    _wanted images expl 'image' compadd -a images
+  else
+    _message 'image'
+  fi
+}
+
+(( $+functions[_crane__repositories] )) ||
+_crane__repositories() {
+  [[ $PREFIX == -* ]] && return 1
+  local -a repos
+  local expl
+  if (( $+commands[docker] )); then
+    repos=(${(f)"$(_call_program repositories docker images --format "'{{.Repository}}'" 2>/dev/null)"})
+    repos=(${(u)repos:#*<none>*})
+  fi
+  if (( $#repos )); then
+    _wanted repositories expl 'repository' compadd -a repos
+  else
+    _message 'repository'
+  fi
+}
+
+(( $+functions[_crane__registries] )) ||
+_crane__registries() {
+  [[ $PREFIX == -* ]] && return 1
+  local -a registries
+  local expl config=${DOCKER_CONFIG:-$HOME/.docker}/config.json
+  if (( $+commands[jq] )) && [[ -r $config ]]; then
+    registries=(${(f)"$(jq -r '(.auths // {}, .credHelpers // {}) | keys[]' $config 2>/dev/null)"})
+    registries=(${(u)${registries#http(s|)://}%%/*})
+  fi
+  if (( $#registries )); then
+    _wanted registries expl 'registry' compadd -a registries
+  else
+    _message 'registry'
+  fi
+}
+
+(( $+functions[_crane__platforms] )) ||
+_crane__platforms() {
+  local -a platforms=(
+    all
+    linux/{386,amd64,arm/v5,arm/v6,arm/v7,arm64,arm64/v8,loong64,mips64le,ppc64le,riscv64,s390x}
+    windows/{amd64,arm64}
+  )
+  local expl
+  _wanted platforms expl 'platform (os/arch[/variant][:osversion])' compadd -a platforms
+}
+
+function _crane() {
+  local curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+
+  # Flags that every command accepts.
+  local -a common_opts=(
+    '(- *)'{-h,--help}'[Print help]'
+    '(-v --verbose)'{-v,--verbose}'[Enable debug logs]'
+    '--allow-nondistributable-artifacts[Allow pushing non-distributable (foreign) layers]'
+    '--insecure[Allow image references to be fetched without TLS]'
+  )
+  local -a global_opts=(
+    $common_opts
+    '--platform=[Platform to use, all by default]:platform:_crane__platforms'
+  )
+
+  _arguments -C -s -S \
+    $global_opts \
+    '(-)1: :->command' \
+    '*:: :->args' \
+    && ret=0
+
+  case $state in
+    command)
+      _crane__commands '' && ret=0
+      ;;
+    args)
+      curcontext="${curcontext%:*:*}:crane-$words[1]:"
+      case $words[1] in
+        append)
+          _arguments -s -S $global_opts \
+            '(-b --base)'{-b+,--base=}'[Name of base image to append to]:base image:_crane__images' \
+            '*'{-f+,--new_layer=}'[Path to tarball to append to image]:layer tarball:_files' \
+            '(-t --new_tag)'{-t+,--new_tag=}'[Tag to apply to resulting image]:image:_crane__images' \
+            '(-o --output)'{-o+,--output=}'[Path to new tarball of resulting image]:output tarball:_files' \
+            '--oci-empty-base[Give an empty base image OCI media types instead of Docker ones]' \
+            '--set-base-image-annotations[Annotate the resulting image as being based on the base image]' \
+            && ret=0
+          ;;
+        auth|completion|edit|index|layout|registry)
+          _crane__group $words[1] && ret=0
+          ;;
+        blob)
+          _arguments -s -S $global_opts '1:blob (REPO@DIGEST):_crane__repositories' && ret=0
+          ;;
+        catalog)
+          _arguments -s -S $global_opts \
+            '--full-ref[Print the full image reference]' \
+            '1:registry:_crane__registries' \
+            && ret=0
+          ;;
+        config|delete|manifest)
+          _arguments -s -S $global_opts '1:image:_crane__images' && ret=0
+          ;;
+        copy|cp)
+          _arguments -s -S $global_opts \
+            '(-a --all-tags)'{-a,--all-tags}'[Copy all tags from SRC to DST]' \
+            '(-j --jobs)'{-j+,--jobs=}'[Maximum number of concurrent copies, GOMAXPROCS by default]:number of jobs: ' \
+            '(-n --no-clobber)'{-n,--no-clobber}'[Avoid overwriting existing tags in DST]' \
+            '1:source image:_crane__images' \
+            '2:destination image:_crane__images' \
+            && ret=0
+          ;;
+        digest)
+          _arguments -s -S $global_opts \
+            '--full-ref[Print the full image reference by digest]' \
+            '--tarball=[Path to tarball containing the image]:image tarball:_files' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        export)
+          _arguments -s -S $global_opts \
+            '1:image, or - for a tarball on stdin:_crane__images' \
+            '2:output tarball, or - for stdout:_files' \
+            && ret=0
+          ;;
+        flatten)
+          _arguments -s -S $global_opts \
+            '(-t --tag)'{-t+,--tag=}'[Tag to apply to flattened image]:image:_crane__images' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        help)
+          _arguments -s -S $global_opts '*: :_crane__help' && ret=0
+          ;;
+        ls)
+          _arguments -s -S $global_opts \
+            '--full-ref[Print the full image reference]' \
+            '(-O --omit-digest-tags)'{-O,--omit-digest-tags}'[Omit digest tags (e.g., :sha256-...)]' \
+            '1:repository:_crane__repositories' \
+            && ret=0
+          ;;
+        mutate)
+          _arguments -s -S $global_opts \
+            '*'{-a+,--annotation=}'[New annotation to add]:annotation (KEY=VALUE): ' \
+            '*--append=[Path to tarball to append to image]:layer tarball:_files' \
+            '*--cmd=[New cmd to set]:command: ' \
+            '*--entrypoint=[New entrypoint to set]:entrypoint: ' \
+            '*'{-e+,--env=}'[New envvar to add]:variable (KEY=VALUE): ' \
+            '*--exposed-ports=[New ports to expose]:port (e.g. 8080/tcp): ' \
+            '*'{-l+,--label=}'[New label to add]:label (KEY=VALUE): ' \
+            '(-o --output)'{-o+,--output=}'[Path to new tarball of resulting image]:output tarball:_files' \
+            '--repo=[Repository to push the mutated image to, by digest]:repository:_crane__repositories' \
+            '--set-platform=[New platform to set]:platform:_crane__platforms' \
+            '(-t --tag)'{-t+,--tag=}'[New tag reference to apply to mutated image]:image:_crane__images' \
+            '(-u --user)'{-u+,--user=}'[New user to set]:user: ' \
+            '(-w --workdir)'{-w+,--workdir=}'[New working dir to set]:directory in the image: ' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        pull)
+          _arguments -s -S $global_opts \
+            '--annotate-ref[Keep the image reference as an annotation, with --format=oci]' \
+            '(-c --cache_path)'{-c+,--cache_path=}'[Path to cache image layers]:cache directory:_files -/' \
+            '--format=[Format in which to save images, tarball by default]:format:(tarball legacy oci)' \
+            '1:image:_crane__images' \
+            '*: :_crane__pull_rest' \
+            && ret=0
+          ;;
+        push)
+          _arguments -s -S $global_opts \
+            '--image-refs=[File to write the published image references to]:output file:_files' \
+            '--index[Push a collection of images as a single index]' \
+            '1:tarball or oci-layout directory:_files' \
+            '2:image:_crane__images' \
+            && ret=0
+          ;;
+        rebase)
+          _arguments -s -S $global_opts \
+            '--new_base=[New base image to insert]:new base image:_crane__images' \
+            '--old_base=[Old base image to remove]:old base image:_crane__images' \
+            '--original=[Original image to rebase (deprecated, use the argument)]:image:_crane__images' \
+            '(-t --tag --rebased)--rebased=[Tag to apply to rebased image (deprecated, use --tag)]:image:_crane__images' \
+            '(-t --tag --rebased)'{-t+,--tag=}'[Tag to apply to rebased image]:image:_crane__images' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        tag)
+          _arguments -s -S $global_opts '1:image:_crane__images' '2:new tag: ' && ret=0
+          ;;
+        validate)
+          _arguments -s -S $global_opts \
+            '--fast[Skip downloading/digesting layers]' \
+            '--remote=[Name of remote image to validate]:image:_crane__images' \
+            '--tarball=[Path to tarball to validate]:image tarball:_files' \
+            && ret=0
+          ;;
+        version)
+          _arguments -s -S $global_opts && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# A command with subcommands. The flags of the parent are the global ones.
+(( $+functions[_crane__group] )) ||
+_crane__group() {
+  local group=$1 curcontext="$curcontext" state line ret=1
+  typeset -A opt_args
+
+  _arguments -C -s -S $global_opts '(-)1: :->command' '*:: :->args' && ret=0
+
+  case $state in
+    command)
+      _crane__commands $group && ret=0
+      ;;
+    args)
+      case "$group $words[1]" in
+        'auth get'|'auth logout')
+          _arguments -s -S $global_opts '1:registry:_crane__registries' && ret=0
+          ;;
+        'auth login')
+          _arguments -s -S $global_opts \
+            '(-p --password --password-stdin)'{-p+,--password=}'[Password]:password: ' \
+            '(-p --password)--password-stdin[Take the password from stdin]' \
+            '(-u --username)'{-u+,--username=}'[Username]:username: ' \
+            '1:registry:_crane__registries' \
+            && ret=0
+          ;;
+        'auth token')
+          _arguments -s -S $global_opts \
+            '(-H --header)'{-H,--header}'[Output in header format]' \
+            '*'{-m+,--mount=}'[Scopes to mount from]:repository:_crane__repositories' \
+            '--push[Request push scopes]' \
+            '1:repository:_crane__repositories' \
+            && ret=0
+          ;;
+        completion\ (bash|fish|powershell|zsh))
+          _arguments -s -S $global_opts '--no-descriptions[Disable completion descriptions]' && ret=0
+          ;;
+        'edit config')
+          _arguments -s -S $global_opts \
+            '(-t --tag)'{-t+,--tag=}'[New tag reference to apply to mutated image]:image:_crane__images' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        'edit fs')
+          _arguments -s -S $global_opts \
+            '(-f --filename)'{-f+,--filename=}'[Edit the given filename]:path in the image: ' \
+            '(-t --tag)'{-t+,--tag=}'[New tag reference to apply to mutated image]:image:_crane__images' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        'edit manifest')
+          _arguments -s -S $global_opts \
+            '(-m --media-type)'{-m+,--media-type=}'[Override the mediaType used as the Content-Type for PUT]:media type: ' \
+            '(-t --tag)'{-t+,--tag=}'[New tag reference to apply to mutated image]:image:_crane__images' \
+            '1:image:_crane__images' \
+            && ret=0
+          ;;
+        'index append')
+          _arguments -s -S $global_opts \
+            '--docker-empty-base[Give an empty base index Docker media types instead of OCI ones]' \
+            '--flatten[Append the children of an index rather than the index itself]' \
+            '*'{-m+,--manifest=}'[Reference to a manifest to append to the base index]:image:_crane__images' \
+            '(-t --tag)'{-t+,--tag=}'[Tag to apply to resulting image]:image:_crane__images' \
+            '1:base index:_crane__images' \
+            '*:manifest to append:_crane__images' \
+            && ret=0
+          ;;
+        'index filter')
+          # Its own --platform replaces the global one and can be repeated.
+          _arguments -s -S $common_opts \
+            '*--platform=[Platform to keep from the base index]:platform:_crane__platforms' \
+            '(-t --tag)'{-t+,--tag=}'[Tag to apply to resulting image]:image:_crane__images' \
+            '1:index:_crane__images' \
+            && ret=0
+          ;;
+        'index list')
+          _arguments -s -S $global_opts '1:index:_crane__images' && ret=0
+          ;;
+        'layout gc')
+          _arguments -s -S $global_opts '1:oci-layout directory:_files -/' && ret=0
+          ;;
+        'registry serve')
+          _arguments -s -S $global_opts \
+            '--address=[Address to listen on]:address (HOST\:PORT): ' \
+            '(--disk)--blobs-to-disk[(hidden) Store blobs in a temporary directory (deprecated, use --disk)]' \
+            '(--blobs-to-disk)--disk=[Directory where blobs will be stored]:blob directory:_files -/' \
+            && ret=0
+          ;;
+      esac
+      ;;
+  esac
+
+  return ret
+}
+
+# `help` takes a command path, so offer the children of the words typed so far.
+(( $+functions[_crane__help] )) ||
+_crane__help() {
+  _crane__commands "${(j: :)words[2,CURRENT-1]}"
+}
+
+# `pull` takes any number of images and then the output path.
+(( $+functions[_crane__pull_rest] )) ||
+_crane__pull_rest() {
+  _alternative \
+    'files:output path:_files' \
+    'images:image:_crane__images'
+}
+
+_crane "$@"
+
+# vim: ft=zsh sw=2 ts=2 et
