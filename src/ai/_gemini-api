@@ -54,11 +54,11 @@
 #   root                         -v, --version
 #   environments files upload    -e, --environment, -f, --file
 #   environments files download  -e, --environment, -p, --path
+#   image                        --upscale-no-prompt
 # The short names di, gfl, le and rss are ordinary aliases that help lists.
 #
 # Deliberately not completed:
 #   __complete, __completeNoDesc  cobra's completion endpoint
-#   image --upscale-no-prompt     internal marker that --task upscale sets
 #   web_search, image_search      undocumented synonyms for the image --search
 #                                 values web and image
 #
@@ -977,6 +977,7 @@ _gemini-api__leaf() {
         '--stdin[Read prompt text from stdin to EOF instead of a JSON body (sent before the positional prompt, if any)]' \
         '--task=[Specialized image task: upscale (no prompt) or svg_layering (layered SVG + preview)]:task:((upscale\:'"'"'enlarge the input image; takes no prompt'"'"' svg_layering\:'"'"'layered SVG plus a preview'"'"'))' \
         '--thinking-level=[Thinking effort level (e.g. minimal, medium, high)]:thinking level:(minimal low medium high xhigh)' \
+        '--upscale-no-prompt[(hidden) Accept no prompt; --task upscale sets this itself]' \
         '*: : _gemini-api__text prompt'
       ;;
     'models get')
